@@ -1,0 +1,66 @@
+:root {
+  --color-primary: #2d5c3a;
+  --color-primary-dark: #1e3f28;
+  --color-primary-light: #4a8c60;
+  --color-primary-subtle: #e8f2ec;
+  --color-accent: #f5c842;
+
+  --color-background: #f5f3ef;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f0ede8;
+
+  --color-text-primary: #1a2920;
+  --color-text-secondary: #5c6b62;
+  --color-text-muted: #8fa396;
+
+  --color-border: #dde6e0;
+  --color-border-light: #edf2ee;
+
+  --color-error: #c53d3d;
+  --color-success: #2d8a5a;
+  --color-warning: #d97706;
+
+  --color-tag-calm: #d4edda;
+  --color-tag-calm-text: #1e5c35;
+  --color-tag-relax: #dce8f5;
+  --color-tag-relax-text: #1e3a5c;
+  --color-tag-charge: #fdf3d0;
+  --color-tag-charge-text: #7a5a00;
+
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-2xl: 48px;
+  --spacing-3xl: 64px;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.10);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  --font-size-xs: 11px;
+  --font-size-sm: 13px;
+  --font-size-base: 15px;
+  --font-size-md: 17px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 30px;
+  --font-size-3xl: 36px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --nav-height: 64px;
+  --header-height: 56px;
+  --page-max-width: 480px;
+  --page-padding: 20px;
+}

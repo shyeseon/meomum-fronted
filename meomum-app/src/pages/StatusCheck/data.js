@@ -1,0 +1,38 @@
+export const indicators = [
+  {
+    id: 'body',
+    icon: '💪',
+    label: '몸의 회복',
+    description: '피로 회복, 근육 긴장 해소, 신체적 편안함',
+    minLabel: '매우 피로함',
+    maxLabel: '완전히 회복됨',
+    defaultValue: 35,
+  },
+  {
+    id: 'mind',
+    icon: '🧘',
+    label: '마음의 안정',
+    description: '스트레스 해소, 마음의 평온, 정서적 안정',
+    minLabel: '매우 불안함',
+    maxLabel: '완전히 안정됨',
+    defaultValue: 28,
+  },
+  {
+    id: 'energy',
+    icon: '⚡',
+    label: '에너지 충전',
+    description: '활력, 기운, 생활 에너지 충전 정도',
+    minLabel: '에너지 없음',
+    maxLabel: '에너지 충만',
+    defaultValue: 30,
+  },
+  {
+    id: 'refresh',
+    icon: '✨',
+    label: '리프레시 지수',
+    description: '새로운 시작을 위한 리프레시, 재충전 느낌',
+    minLabel: '지침',
+    maxLabel: '완전히 리프레시',
+    defaultValue: 32,
+  },
+]
