@@ -16,6 +16,16 @@ function isActive(itemName) {
   if (itemName === 'report') return route.name === 'report'
   return route.name === itemName || route.name?.startsWith(itemName)
 }
+
+// 리포트는 여행 1건당 1개라 tripId 없이는 조회할 대상이 없다. 어떤 여행인지 고를 수 있는
+// 마이페이지 여행기록 탭으로 보낸다 — report 라우트로 params 없이 바로 push하지 않는다.
+function goTo(itemName) {
+  if (itemName === 'report') {
+    router.push({ name: 'my-page' })
+    return
+  }
+  router.push({ name: itemName })
+}
 </script>
 
 <template>
@@ -24,7 +34,7 @@ function isActive(itemName) {
       <button
         v-if="item.isFab"
         class="app-nav__fab"
-        @click="router.push({ name: item.name })"
+        @click="goTo(item.name)"
         aria-label="기록하기"
       >
         <span class="app-nav__fab-icon">{{ item.icon }}</span>
@@ -33,7 +43,7 @@ function isActive(itemName) {
         v-else
         class="app-nav__item"
         :class="{ 'app-nav__item--active': isActive(item.name) }"
-        @click="router.push({ name: item.name })"
+        @click="goTo(item.name)"
       >
         <span class="app-nav__item-icon">{{ item.icon }}</span>
         <span class="app-nav__item-label">{{ item.label }}</span>

@@ -6,7 +6,7 @@ import AppNavigation from './components/common/AppNavigation.vue'
 
 const route = useRoute()
 
-const pagesWithoutHeader = ['wellness-test-questions', 'healing-reflection', 'trip-plan', 'login', 'signup']
+const pagesWithoutHeader = ['wellness-test-questions', 'healing-reflection', 'trip-plan', 'login', 'signup', 'program-detail']
 const pagesWithoutNav = ['login', 'signup']
 
 const showHeader = computed(() => !pagesWithoutHeader.includes(route.name))
