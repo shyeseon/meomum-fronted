@@ -1,23 +1,70 @@
 <script setup>
-import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { filters, weeklyBest, feedRecords } from './data.js'
+import { ref, computed, onMounted } from 'vue'
+import { getFeed, getWeeklyBest } from '@/api/feed.js'
+import { getCurrentWellnessType } from '@/api/wellness.js'
+import { useAuthStore } from '@/stores/authStore.js'
 
-const router = useRouter()
-const selectedFilter = ref('ALL')
+const authStore = useAuthStore()
 
-const filteredRecords = computed(() => {
-  if (selectedFilter.value === 'SAME_TYPE') return feedRecords.filter(r => r.isSameType)
-  return feedRecords
-})
+const WELLNESS_TYPE_LABEL = {
+  FOREST: { emoji: '🌲', name: '숲에 머무는 사람' },
+  WATER: { emoji: '💧', name: '물가에서 쉬는 사람' },
+  INNER: { emoji: '🧘', name: '내면에 집중하는 사람' },
+  ACTIVITY: { emoji: '⚡', name: '움직이며 회복하는 사람' },
+}
+
+const AXIS_LABEL = [
+  { key: 'deltaBodyRelaxation', label: '몸' },
+  { key: 'deltaMentalCalm', label: '마음' },
+  { key: 'deltaVitality', label: '활력' },
+  { key: 'deltaRecoverySense', label: '회복' },
+]
+
+const filters = [
+  { code: '', label: '전체' },
+  { code: 'FOREST', label: '🌲 숲' },
+  { code: 'WATER', label: '💧 물' },
+  { code: 'INNER', label: '🧘 내면' },
+  { code: 'ACTIVITY', label: '⚡ 활동' },
+]
+
+const selectedFilter = ref('')
+const records = ref([])
+const loading = ref(true)
+const errorMessage = ref('')
+const myWellnessType = ref(null)
+const weeklyBest = ref(null)
+
+function scoresOf(record) {
+  return AXIS_LABEL.map((axis) => ({ label: axis.label, value: record[axis.key] }))
+    .filter((s) => s.value != null)
+}
 
 function maxScore(scores) {
-  return Math.max(...scores.map(s => s.value))
+  return Math.max(...scores.map((s) => s.value))
 }
 
-function goToProgram(programId) {
-  router.push({ name: 'program-detail', params: { programId } })
+const filteredRecords = computed(() => records.value)
+
+async function load() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    records.value = await getFeed({ wellnessType: selectedFilter.value || undefined })
+  } catch (error) {
+    errorMessage.value = '피드를 불러오지 못했어요.'
+  } finally {
+    loading.value = false
+  }
 }
+
+onMounted(async () => {
+  if (authStore.isAuthenticated) {
+    myWellnessType.value = await getCurrentWellnessType().catch(() => null)
+  }
+  weeklyBest.value = await getWeeklyBest().catch(() => null)
+  load()
+})
 </script>
 
 <template>
@@ -39,86 +86,77 @@ function goToProgram(programId) {
         :key="f.code"
         class="feed-page__filter-chip"
         :class="{ 'feed-page__filter-chip--active': selectedFilter === f.code }"
-        @click="selectedFilter = f.code"
+        @click="selectedFilter = f.code; load()"
       >
-        <span v-if="f.emoji">{{ f.emoji }} </span>{{ f.label }}
+        {{ f.label }}
       </button>
     </div>
 
     <!-- 이번 주 Best 카드 -->
-    <div class="feed-page__weekly-card">
+    <div v-if="weeklyBest" class="feed-page__weekly-card">
       <p class="feed-page__weekly-label">THIS WEEK'S DEEPEST RECOVERY</p>
       <p class="feed-page__weekly-score">
-        {{ weeklyBest.category }} <span>+{{ weeklyBest.score }}</span>
+        {{ weeklyBest.bestAxisLabel }} <span>+{{ weeklyBest.bestDeltaValue }}</span>
       </p>
-      <p class="feed-page__weekly-program">{{ weeklyBest.programName }}</p>
-      <p class="feed-page__weekly-meta">{{ weeklyBest.locationSummary }}</p>
+      <p v-if="weeklyBest.reviewText" class="feed-page__weekly-program">{{ weeklyBest.reviewText }}</p>
+      <p class="feed-page__weekly-meta">{{ weeklyBest.visitedYm }}</p>
       <span class="feed-page__weekly-type">
-        {{ weeklyBest.userTypeEmoji }} {{ weeklyBest.userType }}
+        {{ WELLNESS_TYPE_LABEL[weeklyBest.wellnessTypeSnapshot]?.emoji }} {{ WELLNESS_TYPE_LABEL[weeklyBest.wellnessTypeSnapshot]?.name || weeklyBest.wellnessTypeSnapshot }}
       </span>
     </div>
+
+    <p v-if="errorMessage" class="feed-page__empty">{{ errorMessage }}</p>
 
     <!-- 최근 회복 기록 -->
     <div class="feed-page__section-header">
       <span class="feed-page__section-title">최근 회복 기록</span>
-      <span class="feed-page__section-count">{{ feedRecords.length * 32 }}건</span>
+      <span class="feed-page__section-count">{{ filteredRecords.length }}건</span>
     </div>
 
     <!-- 피드 카드 목록 -->
-    <div class="feed-page__list">
+    <div v-if="!loading" class="feed-page__list">
       <article
         v-for="record in filteredRecords"
-        :key="record.feedId"
+        :key="record.shareId"
         class="feed-card"
       >
         <!-- 유저 정보 -->
         <div class="feed-card__user-row">
           <div class="feed-card__user-info">
-            <span class="feed-card__user-emoji">{{ record.userTypeEmoji }}</span>
+            <span class="feed-card__user-emoji">{{ WELLNESS_TYPE_LABEL[record.wellnessTypeSnapshot]?.emoji || '🌿' }}</span>
             <div class="feed-card__user-text">
-              <span class="feed-card__user-type">{{ record.userTypeName }}</span>
-              <span class="feed-card__user-meta">{{ record.visitDate }} · {{ record.duration }}</span>
+              <span class="feed-card__user-type">{{ WELLNESS_TYPE_LABEL[record.wellnessTypeSnapshot]?.name || record.wellnessTypeSnapshot }}</span>
+              <span class="feed-card__user-meta">{{ record.visitedYm }}</span>
             </div>
           </div>
-          <span v-if="record.isSameType" class="feed-card__same-type-badge">나와 같은 유형</span>
+          <span v-if="myWellnessType && record.wellnessTypeSnapshot === myWellnessType.wellnessType" class="feed-card__same-type-badge">
+            나와 같은 유형
+          </span>
         </div>
-
-        <!-- 프로그램 정보 -->
-        <h3 class="feed-card__program-name">{{ record.programName }}</h3>
-        <p class="feed-card__location">{{ record.location }}</p>
 
         <!-- 회복 점수 칩 -->
         <div class="feed-card__scores">
           <div
-            v-for="score in record.scores"
+            v-for="score in scoresOf(record)"
             :key="score.label"
             class="feed-card__score-chip"
-            :class="{ 'feed-card__score-chip--top': score.value === maxScore(record.scores) }"
+            :class="{ 'feed-card__score-chip--top': score.value === maxScore(scoresOf(record)) }"
           >
-            <span class="feed-card__score-value">+{{ score.value }}</span>
+            <span class="feed-card__score-value">{{ score.value >= 0 ? '+' : '' }}{{ score.value }}</span>
             <span class="feed-card__score-label">{{ score.label }}</span>
           </div>
         </div>
 
         <!-- 리뷰 -->
-        <p class="feed-card__review">{{ record.review }}</p>
-
-        <!-- 태그 + 이곳 보러가기 -->
-        <div v-if="record.tags.length || record.programId" class="feed-card__footer">
-          <div class="feed-card__tags">
-            <span v-for="tag in record.tags" :key="tag" class="feed-card__tag">{{ tag }}</span>
-          </div>
-          <button class="feed-card__goto" @click="goToProgram(record.programId)">
-            이곳 보러가기 →
-          </button>
-        </div>
+        <p v-if="record.reviewText" class="feed-card__review">{{ record.reviewText }}</p>
       </article>
 
       <!-- 빈 상태 -->
       <div v-if="filteredRecords.length === 0" class="feed-page__empty">
-        <p>😶 나와 같은 유형의 회복 기록이 아직 없어요.</p>
+        <p>😶 아직 공유된 회복 기록이 없어요.</p>
       </div>
     </div>
+    <div v-else class="feed-page__empty">불러오는 중...</div>
   </main>
 </template>
 
@@ -325,19 +363,6 @@ function goToProgram(programId) {
   flex-shrink: 0;
 }
 
-.feed-card__program-name {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  margin-bottom: 3px;
-}
-
-.feed-card__location {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin-bottom: var(--spacing-md);
-}
-
 /* 점수 칩 */
 .feed-card__scores {
   display: flex;
@@ -382,39 +407,6 @@ function goToProgram(programId) {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   line-height: 1.7;
-  margin-bottom: var(--spacing-sm);
-}
-
-/* 푸터 */
-.feed-card__footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: var(--spacing-sm);
-  border-top: 1px solid var(--color-border-light);
-}
-
-.feed-card__tags {
-  display: flex;
-  gap: var(--spacing-xs);
-  flex-wrap: wrap;
-}
-
-.feed-card__tag {
-  background-color: var(--color-bg);
-  border-radius: var(--radius-full);
-  padding: 3px 10px;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-}
-
-.feed-card__goto {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-primary);
-  white-space: nowrap;
-  flex-shrink: 0;
-  margin-left: var(--spacing-sm);
 }
 
 /* 빈 상태 */
