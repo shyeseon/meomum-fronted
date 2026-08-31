@@ -1,8 +1,11 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/authStore.js'
+import { ApiError } from '@/api/http.js'
 
 const router = useRouter()
+const authStore = useAuthStore()
 
 const email = ref('')
 const password = ref('')
@@ -12,9 +15,16 @@ const nickname = ref('')
 const emailChecked = ref(false)
 const checkingEmail = ref(false)
 
+// AGENTS.md 절대 규칙: 필수 동의 4종(TERMS·PRIVACY·SENSITIVE_HEALTH·AI_PROCESSING) 중 하나라도
+// 없으면 가입 자체를 거부한다. SHARE(익명 공유)만 선택 동의다.
 const agreeTerms = ref(false)
 const agreePrivacy = ref(false)
+const agreeHealth = ref(false)
+const agreeAi = ref(false)
 const agreeShare = ref(false)
+
+const errorMessage = ref('')
+const submitting = ref(false)
 
 const isEmailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value))
 const isPasswordValid = computed(() => /^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(password.value))
@@ -24,10 +34,12 @@ const isPasswordMatch = computed(
 const isNicknameValid = computed(() => nickname.value.trim().length > 0)
 
 const agreeAll = computed({
-  get: () => agreeTerms.value && agreePrivacy.value && agreeShare.value,
+  get: () => agreeTerms.value && agreePrivacy.value && agreeHealth.value && agreeAi.value && agreeShare.value,
   set: (value) => {
     agreeTerms.value = value
     agreePrivacy.value = value
+    agreeHealth.value = value
+    agreeAi.value = value
     agreeShare.value = value
   },
 })
@@ -39,7 +51,10 @@ const canSubmit = computed(() =>
   isPasswordMatch.value &&
   isNicknameValid.value &&
   agreeTerms.value &&
-  agreePrivacy.value
+  agreePrivacy.value &&
+  agreeHealth.value &&
+  agreeAi.value &&
+  !submitting.value
 )
 
 watch(email, () => {
@@ -47,6 +62,7 @@ watch(email, () => {
 })
 
 function checkDuplicate() {
+  // 이메일 중복확인 전용 API는 아직 없다 — 실제 중복 여부는 가입 제출 시 서버가 판정한다.
   if (!isEmailValid.value || checkingEmail.value) return
   checkingEmail.value = true
   setTimeout(() => {
@@ -55,9 +71,23 @@ function checkDuplicate() {
   }, 400)
 }
 
-function submit() {
+async function submit() {
   if (!canSubmit.value) return
-  router.push({ name: 'wellness-test-intro' })
+  errorMessage.value = ''
+  submitting.value = true
+  try {
+    await authStore.signup({
+      email: email.value.trim(),
+      password: password.value,
+      nickname: nickname.value.trim(),
+      agreeShare: agreeShare.value,
+    })
+    router.push({ name: 'wellness-test-intro' })
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : '회원가입에 실패했어요. 잠시 후 다시 시도해주세요.'
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -190,6 +220,28 @@ function submit() {
 
           <label class="signup-page__agreement-item">
             <span class="signup-page__agreement-left">
+              <input type="checkbox" v-model="agreeHealth" class="sr-only" />
+              <span class="signup-page__checkbox" :class="{ 'signup-page__checkbox--checked': agreeHealth }">
+                {{ agreeHealth ? '✓' : '' }}
+              </span>
+              <span><span class="signup-page__required">[필수]</span> 건강정보(회복 상태) 수집·이용 동의</span>
+            </span>
+            <button type="button" class="signup-page__view-link">보기</button>
+          </label>
+
+          <label class="signup-page__agreement-item">
+            <span class="signup-page__agreement-left">
+              <input type="checkbox" v-model="agreeAi" class="sr-only" />
+              <span class="signup-page__checkbox" :class="{ 'signup-page__checkbox--checked': agreeAi }">
+                {{ agreeAi ? '✓' : '' }}
+              </span>
+              <span><span class="signup-page__required">[필수]</span> AI 리포트 생성 위탁 동의</span>
+            </span>
+            <button type="button" class="signup-page__view-link">보기</button>
+          </label>
+
+          <label class="signup-page__agreement-item">
+            <span class="signup-page__agreement-left">
               <input type="checkbox" v-model="agreeShare" class="sr-only" />
               <span class="signup-page__checkbox" :class="{ 'signup-page__checkbox--checked': agreeShare }">
                 {{ agreeShare ? '✓' : '' }}
@@ -208,8 +260,10 @@ function submit() {
           </p>
         </div>
 
+        <p v-if="errorMessage" class="signup-page__hint signup-page__hint--error">{{ errorMessage }}</p>
+
         <button type="submit" class="btn-primary signup-page__submit" :disabled="!canSubmit">
-          다음 · 웰니스 유형 분석하기
+          {{ submitting ? '가입 처리 중...' : '다음 · 웰니스 유형 분석하기' }}
         </button>
 
         <p class="signup-page__login-cta">

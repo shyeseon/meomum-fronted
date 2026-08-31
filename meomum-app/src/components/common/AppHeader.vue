@@ -1,7 +1,14 @@
 <script setup>
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/authStore.js'
 
 const router = useRouter()
+const authStore = useAuthStore()
+
+async function handleLogout() {
+  await authStore.logout()
+  router.push({ name: 'home' })
+}
 </script>
 
 <template>
@@ -12,12 +19,20 @@ const router = useRouter()
     </button>
 
     <div class="app-header__right">
-      <button class="app-header__auth-btn app-header__auth-btn--primary" @click="router.push({ name: 'login' })">
-        로그인
-      </button>
-      <button class="app-header__auth-btn app-header__auth-btn--outline" @click="router.push({ name: 'signup' })">
-        회원가입
-      </button>
+      <template v-if="authStore.isAuthenticated">
+        <span class="app-header__user-name">{{ authStore.user?.nickname }}</span>
+        <button class="app-header__auth-btn app-header__auth-btn--outline" @click="handleLogout">
+          로그아웃
+        </button>
+      </template>
+      <template v-else>
+        <button class="app-header__auth-btn app-header__auth-btn--primary" @click="router.push({ name: 'login' })">
+          로그인
+        </button>
+        <button class="app-header__auth-btn app-header__auth-btn--outline" @click="router.push({ name: 'signup' })">
+          회원가입
+        </button>
+      </template>
       <button class="app-header__menu" aria-label="메뉴 열기">
         <span class="app-header__menu-bar"></span>
         <span class="app-header__menu-bar"></span>
@@ -94,6 +109,13 @@ const router = useRouter()
 
 .app-header__auth-btn--outline:hover {
   background-color: var(--color-primary-subtle);
+}
+
+.app-header__user-name {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  white-space: nowrap;
 }
 
 .app-header__menu {

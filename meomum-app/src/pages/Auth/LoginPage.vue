@@ -1,18 +1,24 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/authStore.js'
+import { ApiError } from '@/api/http.js'
+import { redirectToKakaoLogin } from '@/utils/kakao.js'
 
+const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 
 const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const keepLoggedIn = ref(true)
 const errorMessage = ref('')
+const submitting = ref(false)
 
-const canSubmit = computed(() => email.value.trim() !== '' && password.value !== '')
+const canSubmit = computed(() => email.value.trim() !== '' && password.value !== '' && !submitting.value)
 
-function submit() {
+async function submit() {
   if (!canSubmit.value) return
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
@@ -21,11 +27,21 @@ function submit() {
   }
 
   errorMessage.value = ''
-  router.push({ name: 'home' })
+  submitting.value = true
+  try {
+    await authStore.login(email.value.trim(), password.value)
+    router.push({ name: 'home' })
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : '로그인에 실패했어요. 잠시 후 다시 시도해주세요.'
+  } finally {
+    submitting.value = false
+  }
 }
 
 function loginWithKakao() {
-  router.push({ name: 'home' })
+  // 로그인 후 원래 가려던 경로가 있으면 카카오 왕복(state)에 실어 보내고, 콜백에서 그대로 돌려받는다.
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  redirectToKakaoLogin(redirect ? encodeURIComponent(redirect) : '')
 }
 </script>
 
