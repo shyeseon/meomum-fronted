@@ -184,6 +184,7 @@ async function addNearbyPlace(place) {
       addressSnapshot: place.addr,
       mapX: place.mapX,
       mapY: place.mapY,
+      afterFacilityId: nearbyPlacesFacilityId.value,
     })
     addedPlaceIds.value = new Set([...addedPlaceIds.value, place.contentId])
     await loadTrip()
@@ -192,11 +193,6 @@ async function addNearbyPlace(place) {
   } finally {
     addingPlaceId.value = ''
   }
-}
-
-function dismissJustAdded() {
-  justAddedFacilityId.value = ''
-  justAddedName.value = ''
 }
 
 function goProgramDetail(facilityId) {
@@ -243,6 +239,7 @@ async function addNearbyProgram(program) {
       titleSnapshot: program.programName,
       programId: program.programId,
       facilityId: program.facilityId,
+      afterFacilityId: lastProgramFacilityId.value,
     })
     addedProgramIds.value = new Set([...addedProgramIds.value, program.programId])
     await loadTrip()
@@ -430,23 +427,6 @@ async function finishTrip() {
         <div v-else class="trip-plan-page__empty">
           <span>🌿</span>
           <p>Day {{ selectedDay }} 일정을 추가해주세요.</p>
-        </div>
-
-        <div v-if="justAddedFacilityId" class="trip-plan-page__fill-prompt">
-          <div class="trip-plan-page__fill-prompt-header">
-            <p class="trip-plan-page__fill-prompt-title">일정을 더 채워볼까요?</p>
-            <button class="trip-plan-page__fill-prompt-close" @click="dismissJustAdded" aria-label="닫기">×</button>
-          </div>
-          <p class="trip-plan-page__fill-prompt-desc">{{ justAddedName }} 주변에서 이어서 갈 만한 곳을 찾아드려요.</p>
-          <button class="trip-plan-page__fill-prompt-btn" @click="openNearbyPlaces(justAddedFacilityId, justAddedName, 'RESTAURANT')">
-            <span>🍽️ 주변 추천 맛집 보기</span><span>›</span>
-          </button>
-          <button class="trip-plan-page__fill-prompt-btn" @click="openNearbyPlaces(justAddedFacilityId, justAddedName, 'STAY')">
-            <span>🛏️ 주변 숙소 보기</span><span>›</span>
-          </button>
-          <button class="trip-plan-page__fill-prompt-btn" @click="openNearbyPlaces(justAddedFacilityId, justAddedName, 'TOUR_SPOT')">
-            <span>🏞️ 주변 관광지 보기</span><span>›</span>
-          </button>
         </div>
 
         <!-- 프로그램 하나만 담았을 때, 그 시설 기준 3km(부족하면 5km) 이내 다른 프로그램을 이어서 추천 -->
@@ -716,55 +696,6 @@ async function finishTrip() {
 
 .trip-plan-page__empty span {
   font-size: 36px;
-}
-
-.trip-plan-page__fill-prompt {
-  background-color: var(--color-surface-alt);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-md);
-  margin-bottom: var(--spacing-md);
-}
-
-.trip-plan-page__fill-prompt-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.trip-plan-page__fill-prompt-title {
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-bold);
-}
-
-.trip-plan-page__fill-prompt-close {
-  font-size: 18px;
-  color: var(--color-text-muted);
-  padding: 0 4px;
-}
-
-.trip-plan-page__fill-prompt-desc {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  margin: 4px 0 var(--spacing-md);
-}
-
-.trip-plan-page__fill-prompt-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-md);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  margin-bottom: var(--spacing-xs);
-}
-
-.trip-plan-page__fill-prompt-btn:hover {
-  border-color: var(--color-primary);
 }
 
 .trip-plan-page__add-course {
