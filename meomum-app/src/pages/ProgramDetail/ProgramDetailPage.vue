@@ -1,50 +1,192 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useTripStore } from '@/stores/tripStore.js'
-import { getProgramDetail } from './data.js'
+import { getFacility } from '@/api/facilities.js'
+import { getProgramsByFacility } from '@/api/programs.js'
+import { createTrip, getMyTrips, addItineraryItem, getTimeline } from '@/api/trips.js'
+import { getMyBookmarks, addBookmark, removeBookmark } from '@/api/bookmarks.js'
+import { useAuthStore } from '@/stores/authStore.js'
+import { ApiError } from '@/api/http.js'
 
-const props = defineProps({ programId: { type: [String, Number], required: true } })
+const props = defineProps({ facilityId: { type: String, required: true } })
 const router = useRouter()
-const tripStore = useTripStore()
+const authStore = useAuthStore()
 
-const program = computed(() => getProgramDetail(Number(props.programId)))
-const expandedProgram = ref(null)
+const WELLNESS_TYPE_LABEL = {
+  FOREST: '🌲 숲 치유',
+  WATER: '💧 물 치유',
+  INNER: '🧘 내면 치유',
+  ACTIVITY: '⚡ 활동 치유',
+}
+
+const facility = ref(null)
+const programs = ref([])
+const loading = ref(true)
+const errorMessage = ref('')
+
 const isSaved = ref(false)
-const showBottomSheet = ref(false)
-const selectedProgramName = ref('')
+const submitting = ref(false)
 
-function toggleProgram(id) {
-  expandedProgram.value = expandedProgram.value === id ? null : id
+// 여러 프로그램을 한 번에 골라 담을 수 있다 — programId Set.
+const selectedProgramIds = ref(new Set())
+const selectedCount = computed(() => selectedProgramIds.value.size)
+
+// "어떤 일정에 담을까요?" 바텀시트
+const showTripPicker = ref(false)
+const trips = ref([])
+const tripsLoading = ref(false)
+
+async function load() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const [facilityRes, programsRes] = await Promise.all([
+      getFacility(props.facilityId),
+      getProgramsByFacility(props.facilityId),
+    ])
+    facility.value = facilityRes
+    programs.value = programsRes
+
+    if (authStore.isAuthenticated) {
+      const bookmarks = await getMyBookmarks().catch(() => [])
+      isSaved.value = bookmarks.some((b) => b.targetType === 'FACILITY' && b.targetId === props.facilityId)
+    }
+  } catch (error) {
+    errorMessage.value = '시설 정보를 불러오지 못했어요.'
+  } finally {
+    loading.value = false
+  }
 }
 
-function openBottomSheet(programName) {
-  selectedProgramName.value = programName || program.value.name
-  showBottomSheet.value = true
+onMounted(load)
+
+function toggleProgramSelect(programId) {
+  const next = new Set(selectedProgramIds.value)
+  if (next.has(programId)) next.delete(programId)
+  else next.add(programId)
+  selectedProgramIds.value = next
 }
 
-function closeBottomSheet() {
-  showBottomSheet.value = false
+async function toggleSave() {
+  if (!authStore.isAuthenticated) {
+    router.push({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
+    return
+  }
+  const next = !isSaved.value
+  isSaved.value = next
+  try {
+    if (next) {
+      await addBookmark('FACILITY', props.facilityId)
+    } else {
+      await removeBookmark('FACILITY', props.facilityId)
+    }
+  } catch (error) {
+    isSaved.value = !next
+  }
 }
 
-function goAiPlan() {
-  tripStore.addProgramToTrip({
-    programId: program.value.programId,
-    programName: selectedProgramName.value,
-    cityName: program.value.location,
+// 프로그램이 없는 시설은 선택 없이 시설 자체를 바로 담는다(기존 동작 유지).
+// 프로그램이 있는 시설은 선택된 게 있어야 열리고(버튼이 disabled로 막아줌),
+// 프로그램이 없는 시설은 선택 없이도 "시설 자체 담기"로 바로 피커가 열린다.
+async function openTripPicker() {
+  if (!authStore.isAuthenticated) {
+    router.push({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
+    return
+  }
+  if (programs.value.length && selectedCount.value === 0) return
+
+  showTripPicker.value = true
+  tripsLoading.value = true
+  try {
+    const all = await getMyTrips()
+    trips.value = all.filter((t) => t.status === 'DRAFT' || t.status === 'PLANNED')
+  } catch (error) {
+    trips.value = []
+  } finally {
+    tripsLoading.value = false
+  }
+}
+
+function closeTripPicker() {
+  showTripPicker.value = false
+}
+
+function tripSubtitle(trip) {
+  if (trip.startDate) {
+    const start = trip.startDate.slice(5).replace('-', '.')
+    const end = trip.endDate ? trip.endDate.slice(5).replace('-', '.') : start
+    return start === end ? start : `${start} – ${end}`
+  }
+  return '아직 비어 있어요'
+}
+
+// 선택한 프로그램이 있으면 그것들을, 없으면(프로그램 없는 시설) 시설 자체를 관광지로 담는다.
+// 같은 프로그램이 그 여행에 이미 담겨 있으면 중복으로 다시 담기지 않도록 건너뛴다.
+async function addSelectionToTrip(tripId) {
+  const selected = programs.value.filter((p) => selectedProgramIds.value.has(p.programId))
+  if (selected.length) {
+    const existingTimeline = await getTimeline(tripId).catch(() => [])
+    const existingProgramIds = new Set(
+      existingTimeline.filter((item) => item.itemType === 'PROGRAM' && item.programId).map((item) => item.programId),
+    )
+    const toAdd = selected.filter((program) => !existingProgramIds.has(program.programId))
+    if (!toAdd.length) {
+      throw new ApiError('이미 이 일정에 담긴 프로그램이에요.')
+    }
+    for (const program of toAdd) {
+      await addItineraryItem(tripId, {
+        itemType: 'PROGRAM',
+        dayNo: 1,
+        titleSnapshot: program.programName,
+        programId: program.programId,
+        facilityId: props.facilityId,
+      })
+    }
+  } else {
+    await addItineraryItem(tripId, {
+      itemType: 'TOUR_SPOT',
+      dayNo: 1,
+      titleSnapshot: facility.value.facilityName,
+      facilityId: props.facilityId,
+    })
+  }
+}
+
+async function addToExistingTrip(tripId) {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    await addSelectionToTrip(tripId)
+    closeTripPicker()
+    goToTripAfterAdd(tripId)
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : '일정에 담지 못했어요.'
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function addToNewTrip() {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    const trip = await createTrip({ tripTitle: facility.value.facilityName })
+    await addSelectionToTrip(trip.tripId)
+    closeTripPicker()
+    goToTripAfterAdd(trip.tripId)
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : '일정을 만들지 못했어요.'
+  } finally {
+    submitting.value = false
+  }
+}
+
+// 방금 담은 시설 주변 맛집·관광지·숙소, 다른 프로그램을 이어서 추천하기 위해 facilityId를 같이 넘긴다.
+function goToTripAfterAdd(tripId) {
+  router.push({
+    name: 'trip-plan',
+    query: { tripId, justAddedFacilityId: props.facilityId, justAddedName: facility.value.facilityName },
   })
-  closeBottomSheet()
-  router.push({ name: 'ai-recommendation' })
-}
-
-function goMyTrip() {
-  tripStore.addProgramToTrip({
-    programId: program.value.programId,
-    programName: selectedProgramName.value,
-    cityName: program.value.location,
-  })
-  closeBottomSheet()
-  router.push({ name: 'trip-plan' })
 }
 </script>
 
@@ -56,158 +198,123 @@ function goMyTrip() {
       <button class="detail-page__share-btn" aria-label="공유">공유</button>
     </header>
 
-    <!-- 썸네일 -->
-    <div class="detail-page__thumbnail">
-      <span class="detail-page__thumbnail-emoji">{{ program.thumbnailEmoji }}</span>
-    </div>
+    <div v-if="loading" class="detail-page__state">불러오는 중...</div>
+    <div v-else-if="errorMessage && !facility" class="detail-page__state">{{ errorMessage }}</div>
 
-    <main class="detail-page__content">
-      <!-- 뱃지 태그 -->
-      <div class="detail-page__badge-tags">
-        <span v-for="tag in program.badgeTags" :key="tag" class="tag">{{ tag }}</span>
+    <template v-else-if="facility">
+      <!-- 썸네일 -->
+      <div
+        class="detail-page__thumbnail"
+        :style="facility.firstImage ? { backgroundImage: `url(${facility.firstImage})` } : {}"
+      >
+        <span v-if="!facility.firstImage" class="detail-page__thumbnail-emoji">🌿</span>
       </div>
 
-      <h1 class="detail-page__title">{{ program.name }}</h1>
-      <p class="detail-page__location">📍 {{ program.location }}</p>
-
-      <!-- 정보 아이콘 행 -->
-      <div class="detail-page__info-row">
-        <div class="detail-page__info-item">
-          <span class="detail-page__info-icon">🕐</span>
-          <span>{{ program.operatingHours }}</span>
+      <main class="detail-page__content">
+        <!-- 뱃지 태그 -->
+        <div class="detail-page__badge-tags">
+          <span v-if="facility.wellnessType" class="tag">{{ WELLNESS_TYPE_LABEL[facility.wellnessType] || facility.wellnessType }}</span>
+          <span v-if="facility.govCertified" class="tag">✓ 정부인증</span>
         </div>
-        <div class="detail-page__info-item">
-          <span class="detail-page__info-icon">🅿️</span>
-          <span>주차 {{ program.parking }}</span>
-        </div>
-        <div class="detail-page__info-item">
-          <span class="detail-page__info-icon">📋</span>
-          <span>{{ program.reservationRequired ? '사전예약' : '현장 가능' }}</span>
-        </div>
-      </div>
 
-      <div class="divider"></div>
+        <h1 class="detail-page__title">{{ facility.facilityName }}</h1>
+        <p class="detail-page__location">📍 {{ facility.baseAddr }}</p>
 
-      <!-- 소개 -->
-      <section class="detail-page__section">
-        <div class="detail-page__section-header">
-          <span>🌿</span>
-          <h2 class="detail-page__section-title">이곳은요</h2>
-        </div>
-        <p class="detail-page__desc">{{ program.description }}</p>
-      </section>
+        <div class="divider"></div>
 
-      <div class="divider"></div>
-
-      <!-- 치유 프로그램 목록 -->
-      <section class="detail-page__section">
-        <h2 class="detail-page__section-title">치유 프로그램</h2>
-        <ul class="detail-page__program-list">
-          <li
-            v-for="prog in program.programs"
-            :key="prog.id"
-            class="detail-page__program-item"
-          >
-            <button
-              class="detail-page__program-header"
-              @click="toggleProgram(prog.id)"
-              :aria-expanded="expandedProgram === prog.id"
+        <!-- 치유 프로그램 목록 -->
+        <section class="detail-page__section">
+          <div class="detail-page__section-header">
+            <h2 class="detail-page__section-title">치유 프로그램</h2>
+            <span v-if="programs.length" class="detail-page__section-hint">담을 프로그램을 골라주세요</span>
+          </div>
+          <ul v-if="programs.length" class="detail-page__program-list">
+            <li
+              v-for="prog in programs"
+              :key="prog.programId"
+              class="detail-page__program-item"
+              :class="{ 'detail-page__program-item--selected': selectedProgramIds.has(prog.programId) }"
+              @click="toggleProgramSelect(prog.programId)"
             >
               <div class="detail-page__program-info">
-                <span class="detail-page__program-name">{{ prog.name }}</span>
-                <span v-if="prog.badge" class="detail-page__program-badge">{{ prog.badge }}</span>
-                <span v-if="prog.soldOut" class="detail-page__program-sold">매진</span>
+                <span class="detail-page__program-name">{{ prog.programName }}</span>
+                <p class="detail-page__program-meta">
+                  <span v-if="prog.durationMin">{{ prog.durationMin }}분</span>
+                  <span v-if="prog.durationMin && prog.difficulty"> · </span>
+                  <span v-if="prog.difficulty">{{ prog.difficulty }}</span>
+                </p>
               </div>
-              <div class="detail-page__program-right">
-                <span class="detail-page__program-duration">{{ prog.duration }}분</span>
-                <span class="detail-page__program-toggle">{{ expandedProgram === prog.id ? '−' : '+' }}</span>
-              </div>
-            </button>
-            <div v-if="expandedProgram === prog.id" class="detail-page__program-detail">
-              <p class="detail-page__program-price">
-                {{ prog.price === 0 ? '무료' : prog.price.toLocaleString() + '원' }}
-              </p>
+              <span class="detail-page__program-check">
+                {{ selectedProgramIds.has(prog.programId) ? '✓' : '+' }}
+              </span>
+            </li>
+          </ul>
+          <p v-else class="detail-page__desc">등록된 프로그램이 아직 없어요.</p>
+        </section>
+      </main>
+
+      <!-- 하단 고정 CTA -->
+      <footer class="detail-page__footer">
+        <button
+          class="detail-page__save-btn"
+          :class="{ 'detail-page__save-btn--saved': isSaved }"
+          @click="toggleSave"
+          aria-label="저장"
+        >
+          🔖
+        </button>
+        <button
+          class="detail-page__add-trip-btn"
+          :disabled="programs.length > 0 && selectedCount === 0"
+          @click="openTripPicker"
+        >
+          {{ selectedCount > 0 ? `일정에 담기 (${selectedCount})` : '일정에 담기' }}
+        </button>
+      </footer>
+
+      <!-- "어떤 일정에 담을까요?" 바텀 시트 -->
+      <Teleport to="body">
+        <div v-if="showTripPicker" class="bottom-sheet-overlay" @click.self="closeTripPicker">
+          <div class="bottom-sheet">
+            <div class="bottom-sheet__handle"></div>
+            <h3 class="bottom-sheet__title">어떤 일정에 담을까요?</h3>
+            <p class="bottom-sheet__subtitle">
+              {{ facility.facilityName }}<span v-if="selectedCount"> · 프로그램 {{ selectedCount }}개 선택</span>
+            </p>
+
+            <p v-if="errorMessage" class="bottom-sheet__error">{{ errorMessage }}</p>
+
+            <div v-if="tripsLoading" class="bottom-sheet__loading">불러오는 중...</div>
+            <div v-else class="bottom-sheet__trip-list">
               <button
-                v-if="!prog.soldOut"
-                class="detail-page__program-reserve"
-                @click="openBottomSheet(prog.name)"
+                v-for="trip in trips"
+                :key="trip.tripId"
+                class="bottom-sheet__trip-item"
+                :disabled="submitting"
+                @click="addToExistingTrip(trip.tripId)"
               >
-                일정에 담기
+                <span class="bottom-sheet__trip-icon">📋</span>
+                <span class="bottom-sheet__trip-info">
+                  <span class="bottom-sheet__trip-title">{{ trip.tripTitle }}</span>
+                  <span class="bottom-sheet__trip-sub">{{ tripSubtitle(trip) }}</span>
+                </span>
+                <span class="bottom-sheet__trip-arrow">›</span>
+              </button>
+
+              <button class="bottom-sheet__new-trip" :disabled="submitting" @click="addToNewTrip">
+                <span class="bottom-sheet__trip-icon bottom-sheet__trip-icon--new">+</span>
+                <span class="bottom-sheet__trip-info">
+                  <span class="bottom-sheet__trip-title">새 일정 만들기</span>
+                  <span class="bottom-sheet__trip-sub">이 프로그램으로 새 여행을 시작해요</span>
+                </span>
               </button>
             </div>
-          </li>
-        </ul>
-      </section>
 
-      <div class="divider"></div>
-
-      <!-- 주변 둘러보기 -->
-      <section class="detail-page__section">
-        <h2 class="detail-page__section-title">주변 둘러보기</h2>
-        <div class="detail-page__nearby-scroll scroll-hidden">
-          <article
-            v-for="place in program.nearby"
-            :key="place.id"
-            class="detail-page__nearby-card"
-          >
-            <span class="detail-page__nearby-emoji">{{ place.emoji }}</span>
-            <p class="detail-page__nearby-type">{{ place.type }}</p>
-            <p class="detail-page__nearby-name">{{ place.name }}</p>
-            <p class="detail-page__nearby-distance">{{ place.distance }}</p>
-          </article>
-        </div>
-      </section>
-    </main>
-
-    <!-- 하단 고정 CTA -->
-    <footer class="detail-page__footer">
-      <button
-        class="detail-page__save-btn"
-        :class="{ 'detail-page__save-btn--saved': isSaved }"
-        @click="isSaved = !isSaved"
-        aria-label="저장"
-      >
-        {{ isSaved ? '🔖' : '🔖' }}
-      </button>
-      <button class="detail-page__add-trip-btn" @click="openBottomSheet('')">
-        일정에 담기
-      </button>
-    </footer>
-
-    <!-- 바텀 시트 오버레이 -->
-    <Teleport to="body">
-      <div v-if="showBottomSheet" class="bottom-sheet-overlay" @click.self="closeBottomSheet">
-        <div class="bottom-sheet">
-          <div class="bottom-sheet__handle"></div>
-          <h3 class="bottom-sheet__title">이 프로그램을 어떻게 담을까요?</h3>
-          <p class="bottom-sheet__subtitle">{{ selectedProgramName }} · {{ program.location }}</p>
-
-          <div class="bottom-sheet__options">
-            <!-- 옵션 1: AI 일정 -->
-            <button class="bottom-sheet__option bottom-sheet__option--highlight" @click="goAiPlan">
-              <span class="bottom-sheet__option-icon">✨</span>
-              <div class="bottom-sheet__option-text">
-                <p class="bottom-sheet__option-name">이 프로그램으로 일정 짜주기</p>
-                <p class="bottom-sheet__option-desc">주변 코스·식당까지 앱이 추천해드려요</p>
-              </div>
-              <span class="bottom-sheet__option-arrow">›</span>
-            </button>
-
-            <!-- 옵션 2: 내 일정 -->
-            <button class="bottom-sheet__option" @click="goMyTrip">
-              <span class="bottom-sheet__option-icon">📋</span>
-              <div class="bottom-sheet__option-text">
-                <p class="bottom-sheet__option-name">내 일정에 담기</p>
-                <p class="bottom-sheet__option-desc">만들던 일정이나 새 일정에 코스로 추가</p>
-              </div>
-              <span class="bottom-sheet__option-arrow">›</span>
-            </button>
+            <button class="bottom-sheet__cancel" @click="closeTripPicker">취소</button>
           </div>
-
-          <button class="bottom-sheet__cancel" @click="closeBottomSheet">취소</button>
         </div>
-      </div>
-    </Teleport>
+      </Teleport>
+    </template>
   </div>
 </template>
 
@@ -215,6 +322,12 @@ function goMyTrip() {
 .detail-page {
   min-height: 100vh;
   padding-bottom: 80px;
+}
+
+.detail-page__state {
+  padding: var(--spacing-xl) var(--page-padding);
+  text-align: center;
+  color: var(--color-text-secondary);
 }
 
 .detail-page__back-header {
@@ -244,6 +357,8 @@ function goMyTrip() {
 .detail-page__thumbnail {
   height: 220px;
   background-color: var(--color-primary-subtle);
+  background-size: cover;
+  background-position: center;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -277,37 +392,25 @@ function goMyTrip() {
   margin-bottom: var(--spacing-lg);
 }
 
-.detail-page__info-row {
-  display: flex;
-  gap: var(--spacing-lg);
-}
-
-.detail-page__info-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.detail-page__info-icon {
-  font-size: 16px;
-}
-
 .detail-page__section {
   margin-bottom: var(--spacing-lg);
 }
 
 .detail-page__section-header {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
+  align-items: baseline;
+  justify-content: space-between;
   margin-bottom: var(--spacing-sm);
 }
 
 .detail-page__section-title {
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
+}
+
+.detail-page__section-hint {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .detail-page__desc {
@@ -324,144 +427,62 @@ function goMyTrip() {
 }
 
 .detail-page__program-item {
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.detail-page__program-header {
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--spacing-sm);
+  border: 1.5px solid var(--color-border-light);
+  border-radius: var(--radius-md);
   padding: var(--spacing-md);
   text-align: left;
-  transition: background-color 0.2s;
+  cursor: pointer;
+  transition: all 0.2s;
 }
 
-.detail-page__program-header:hover {
-  background-color: var(--color-surface-alt);
+.detail-page__program-item:hover {
+  border-color: var(--color-primary);
+}
+
+.detail-page__program-item--selected {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-subtle);
 }
 
 .detail-page__program-info {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
+  flex-direction: column;
+  gap: 4px;
 }
 
 .detail-page__program-name {
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-medium);
-}
-
-.detail-page__program-badge {
-  background-color: var(--color-accent);
-  color: #6b4c00;
-  border-radius: var(--radius-full);
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
 
-.detail-page__program-sold {
-  background-color: var(--color-border);
-  color: var(--color-text-muted);
-  border-radius: var(--radius-full);
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
-}
-
-.detail-page__program-right {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-}
-
-.detail-page__program-duration {
+.detail-page__program-meta {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
-.detail-page__program-toggle {
-  width: 24px;
-  height: 24px;
+.detail-page__program-check {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--color-primary-subtle);
-  color: var(--color-primary);
   border-radius: 50%;
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-bold);
-}
-
-.detail-page__program-detail {
-  padding: var(--spacing-md);
   background-color: var(--color-surface-alt);
-  border-top: 1px solid var(--color-border-light);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.detail-page__program-price {
+  color: var(--color-text-muted);
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-bold);
-  color: var(--color-primary);
+  transition: all 0.2s;
 }
 
-.detail-page__program-reserve {
+.detail-page__program-item--selected .detail-page__program-check {
   background-color: var(--color-primary);
   color: #fff;
-  border-radius: var(--radius-full);
-  padding: 7px 14px;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  transition: background-color 0.2s;
-}
-
-.detail-page__program-reserve:hover {
-  background-color: var(--color-primary-dark);
-}
-
-/* 주변 */
-.detail-page__nearby-scroll {
-  display: flex;
-  gap: var(--spacing-md);
-  overflow-x: auto;
-  padding-bottom: var(--spacing-sm);
-}
-
-.detail-page__nearby-card {
-  flex-shrink: 0;
-  width: 130px;
-  background-color: var(--color-surface-alt);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-md);
-  border: 1px solid var(--color-border-light);
-}
-
-.detail-page__nearby-emoji {
-  font-size: 24px;
-  display: block;
-  margin-bottom: var(--spacing-xs);
-}
-
-.detail-page__nearby-type {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  margin-bottom: 2px;
-}
-
-.detail-page__nearby-name {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  margin-bottom: 2px;
-}
-
-.detail-page__nearby-distance {
-  font-size: var(--font-size-xs);
-  color: var(--color-primary);
 }
 
 /* 하단 CTA */
@@ -511,6 +532,10 @@ function goMyTrip() {
   background-color: var(--color-primary-dark);
 }
 
+.detail-page__add-trip-btn:disabled {
+  opacity: 0.5;
+}
+
 /* 바텀 시트 */
 .bottom-sheet-overlay {
   position: fixed;
@@ -556,67 +581,26 @@ function goMyTrip() {
   margin-bottom: var(--spacing-lg);
 }
 
-.bottom-sheet__options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
+.bottom-sheet__error {
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
   margin-bottom: var(--spacing-md);
 }
 
-.bottom-sheet__option {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-md);
-  border: 1.5px solid var(--color-border-light);
-  border-radius: var(--radius-lg);
-  text-align: left;
-  transition: all 0.2s;
-}
-
-.bottom-sheet__option:hover {
-  border-color: var(--color-primary);
-  background-color: var(--color-primary-subtle);
-}
-
-.bottom-sheet__option--highlight {
-  border-color: var(--color-primary);
-  background-color: var(--color-primary-subtle);
-}
-
-.bottom-sheet__option-icon {
-  font-size: 24px;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--color-surface);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-light);
-}
-
-.bottom-sheet__option-text {
-  flex: 1;
-}
-
-.bottom-sheet__option-name {
+.bottom-sheet__confirm {
+  width: 100%;
+  background-color: var(--color-primary);
+  color: #fff;
+  border-radius: var(--radius-full);
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-  margin-bottom: 4px;
+  height: 48px;
+  margin-bottom: var(--spacing-sm);
+  transition: background-color 0.2s;
 }
 
-.bottom-sheet__option-desc {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-
-.bottom-sheet__option-arrow {
-  font-size: 22px;
-  color: var(--color-text-muted);
-  flex-shrink: 0;
+.bottom-sheet__confirm:disabled {
+  opacity: 0.6;
 }
 
 .bottom-sheet__cancel {
@@ -626,5 +610,83 @@ function goMyTrip() {
   color: var(--color-text-secondary);
   font-weight: var(--font-weight-medium);
   text-align: center;
+}
+
+.bottom-sheet__loading {
+  text-align: center;
+  padding: var(--spacing-lg) 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.bottom-sheet__trip-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  max-height: 40vh;
+  overflow-y: auto;
+  margin-bottom: var(--spacing-md);
+}
+
+.bottom-sheet__trip-item,
+.bottom-sheet__new-trip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  border: 1.5px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md);
+  text-align: left;
+  transition: border-color 0.2s;
+}
+
+.bottom-sheet__trip-item:hover,
+.bottom-sheet__new-trip:hover {
+  border-color: var(--color-primary);
+}
+
+.bottom-sheet__new-trip {
+  border-style: dashed;
+}
+
+.bottom-sheet__trip-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-primary-subtle);
+  font-size: 16px;
+}
+
+.bottom-sheet__trip-icon--new {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-lg);
+}
+
+.bottom-sheet__trip-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bottom-sheet__trip-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.bottom-sheet__trip-sub {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.bottom-sheet__trip-arrow {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-lg);
 }
 </style>

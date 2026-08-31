@@ -13,7 +13,10 @@ defineEmits(['remove'])
       <div class="schedule-item__line"></div>
     </div>
     <div class="schedule-item__body">
-      <p class="schedule-item__title">{{ item.title }}</p>
+      <p class="schedule-item__title">
+        {{ item.title }}
+        <span v-if="item.justAdded" class="schedule-item__badge">방금 추가</span>
+      </p>
       <p class="schedule-item__type">
         {{ item.type }}<span v-if="item.durationMinutes"> · {{ item.durationMinutes }}분</span>
       </p>
@@ -70,6 +73,18 @@ defineEmits(['remove'])
 .schedule-item__type {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
+}
+
+.schedule-item__badge {
+  display: inline-block;
+  margin-left: 6px;
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  vertical-align: middle;
 }
 
 .schedule-item__actions {
