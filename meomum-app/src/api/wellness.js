@@ -12,3 +12,11 @@ export function submitWellnessTypeCheck(answers) {
 export function getCurrentWellnessType() {
   return http.get('/api/wellness/type-check/current')
 }
+
+export function upsertTodayWellness(payload) {
+  return http.put('/api/wellness/daily/today', payload)
+}
+
+export function getRecentWellness() {
+  return http.get('/api/wellness/daily')
+}
