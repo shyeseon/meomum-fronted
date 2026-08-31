@@ -1,21 +1,40 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '@/components/common/AppHeader.vue'
-import { questions } from './data.js'
+import { getWellnessTypeCheckQuestions, submitWellnessTypeCheck } from '@/api/wellness.js'
 
 const router = useRouter()
+
+const questions = ref([])
+const loading = ref(false)
+const errorMessage = ref('')
+const submitting = ref(false)
 
 const answers = ref({})
 const currentIndex = ref(0)
 
-const currentQuestion = computed(() => questions[currentIndex.value])
-const progress = computed(() => ((currentIndex.value) / questions.length) * 100)
-const isLast = computed(() => currentIndex.value === questions.length - 1)
-const hasAnswer = computed(() => answers.value[currentQuestion.value.questionId] !== undefined)
+const currentQuestion = computed(() => questions.value[currentIndex.value])
+const progress = computed(() => ((currentIndex.value) / questions.value.length) * 100)
+const isLast = computed(() => currentIndex.value === questions.value.length - 1)
+const hasAnswer = computed(() => currentQuestion.value && answers.value[currentQuestion.value.questionCode] !== undefined)
 
-function selectOption(optionId) {
-  answers.value[currentQuestion.value.questionId] = optionId
+async function loadQuestions() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    questions.value = await getWellnessTypeCheckQuestions()
+  } catch (error) {
+    errorMessage.value = '질문을 불러오지 못했어요. 잠시 후 다시 시도해주세요.'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadQuestions)
+
+function selectOption(optionCode) {
+  answers.value[currentQuestion.value.questionCode] = optionCode
 }
 
 function goNext() {
@@ -31,15 +50,34 @@ function goPrev() {
   if (currentIndex.value > 0) currentIndex.value--
 }
 
-function finishTest() {
-  const typeCounts = { FOREST: 0, WATER: 0, INNER: 0, ACTIVE: 0 }
-  for (const [qId, optionId] of Object.entries(answers.value)) {
-    const question = questions.find(q => q.questionId === Number(qId))
-    const option = question?.options.find(o => o.optionId === optionId)
-    if (option?.typeCode) typeCounts[option.typeCode]++
+/** 이중 유형(주+부) 선택지를 감안한 근사치. 실제 채점은 서버(scoring_config)가 정답이며, 이건 제출 실패 시의 대체용이다. */
+function estimateWinnerType() {
+  const typeScores = { FOREST: 0, WATER: 0, INNER: 0, ACTIVITY: 0 }
+  for (const [questionCode, optionCode] of Object.entries(answers.value)) {
+    const question = questions.value.find(q => q.questionCode === questionCode)
+    const option = question?.options.find(o => o.optionCode === optionCode)
+    if (!option) continue
+    if (option.typeCode) typeScores[option.typeCode] += 1
+    if (option.subTypeCode) typeScores[option.subTypeCode] += 0.5
   }
-  const winnerType = Object.entries(typeCounts).reduce((a, b) => a[1] >= b[1] ? a : b)[0]
-  router.push({ name: 'wellness-test-result', query: { type: winnerType } })
+  return Object.entries(typeScores).reduce((a, b) => a[1] >= b[1] ? a : b)[0]
+}
+
+async function finishTest() {
+  submitting.value = true
+  try {
+    // 채점(4유형 정규화 점수 산출)은 서버 전용 — scoring_config를 클라이언트에 노출하지 않는다.
+    const result = await submitWellnessTypeCheck(
+      Object.entries(answers.value).map(([questionCode, selectedOptionCode]) => ({ questionCode, selectedOptionCode }))
+    )
+    router.push({ name: 'wellness-test-result', query: { type: result.wellnessType } })
+  } catch (error) {
+    // 제출이 실패하면 서버에 결과가 남지 않아 다른 화면에서는 "결과 없음"으로 보일 수 있다.
+    // 그래도 사용자가 답변은 다 했으니 근사치로나마 결과 화면은 보여준다.
+    router.push({ name: 'wellness-test-result', query: { type: estimateWinnerType() } })
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -47,57 +85,65 @@ function finishTest() {
   <div class="questions-page">
     <AppHeader />
 
-    <div class="questions-page__progress-bar" role="progressbar" :aria-valuenow="currentIndex + 1" :aria-valuemax="questions.length">
-      <div class="questions-page__progress-fill" :style="{ width: progress + '%' }"></div>
+    <p v-if="loading" class="questions-page__status">불러오는 중...</p>
+    <div v-else-if="errorMessage" class="questions-page__status questions-page__status--error">
+      {{ errorMessage }}
+      <button class="questions-page__retry-btn" @click="loadQuestions">다시 시도</button>
     </div>
 
-    <div class="questions-page__meta">
-      <span class="questions-page__count">{{ currentIndex + 1 }} / {{ questions.length }}</span>
-    </div>
-
-    <main class="questions-page__content">
-      <p class="questions-page__category section-label">HEALING REFLECTION</p>
-
-      <h2 class="questions-page__question">{{ currentQuestion.text }}</h2>
-
-      <div class="questions-page__options" role="radiogroup" :aria-labelledby="`question-${currentQuestion.questionId}`">
-        <label
-          v-for="option in currentQuestion.options"
-          :key="option.optionId"
-          class="questions-page__option"
-          :class="{ 'questions-page__option--selected': answers[currentQuestion.questionId] === option.optionId }"
-        >
-          <input
-            type="radio"
-            :name="`question-${currentQuestion.questionId}`"
-            :value="option.optionId"
-            class="sr-only"
-            :checked="answers[currentQuestion.questionId] === option.optionId"
-            @change="selectOption(option.optionId)"
-          />
-          <span class="questions-page__option-dot"></span>
-          <span class="questions-page__option-text">{{ option.text }}</span>
-        </label>
+    <template v-else-if="currentQuestion">
+      <div class="questions-page__progress-bar" role="progressbar" :aria-valuenow="currentIndex + 1" :aria-valuemax="questions.length">
+        <div class="questions-page__progress-fill" :style="{ width: progress + '%' }"></div>
       </div>
-    </main>
 
-    <div class="questions-page__nav">
-      <button
-        class="questions-page__prev-btn"
-        :disabled="currentIndex === 0"
-        @click="goPrev"
-        aria-label="이전 질문"
-      >
-        ←
-      </button>
-      <button
-        class="questions-page__next-btn"
-        :disabled="!hasAnswer"
-        @click="goNext"
-      >
-        {{ isLast ? '결과 보기' : '다음' }}
-      </button>
-    </div>
+      <div class="questions-page__meta">
+        <span class="questions-page__count">{{ currentIndex + 1 }} / {{ questions.length }}</span>
+      </div>
+
+      <main class="questions-page__content">
+        <p class="questions-page__category section-label">HEALING REFLECTION</p>
+
+        <h2 class="questions-page__question">{{ currentQuestion.text }}</h2>
+
+        <div class="questions-page__options" role="radiogroup" :aria-labelledby="`question-${currentQuestion.questionCode}`">
+          <label
+            v-for="option in currentQuestion.options"
+            :key="option.optionCode"
+            class="questions-page__option"
+            :class="{ 'questions-page__option--selected': answers[currentQuestion.questionCode] === option.optionCode }"
+          >
+            <input
+              type="radio"
+              :name="`question-${currentQuestion.questionCode}`"
+              :value="option.optionCode"
+              class="sr-only"
+              :checked="answers[currentQuestion.questionCode] === option.optionCode"
+              @change="selectOption(option.optionCode)"
+            />
+            <span class="questions-page__option-dot"></span>
+            <span class="questions-page__option-text">{{ option.text }}</span>
+          </label>
+        </div>
+      </main>
+
+      <div class="questions-page__nav">
+        <button
+          class="questions-page__prev-btn"
+          :disabled="currentIndex === 0"
+          @click="goPrev"
+          aria-label="이전 질문"
+        >
+          ←
+        </button>
+        <button
+          class="questions-page__next-btn"
+          :disabled="!hasAnswer || submitting"
+          @click="goNext"
+        >
+          {{ isLast ? (submitting ? '제출 중...' : '결과 보기') : '다음' }}
+        </button>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -107,6 +153,31 @@ function finishTest() {
   display: flex;
   flex-direction: column;
   padding-top: var(--header-height);
+}
+
+.questions-page__status {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl) var(--page-padding);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.questions-page__status--error {
+  color: var(--color-text-primary);
+}
+
+.questions-page__retry-btn {
+  border-radius: var(--radius-full);
+  padding: 8px 16px;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+  border: 1.5px solid var(--color-primary);
 }
 
 .questions-page__progress-bar {

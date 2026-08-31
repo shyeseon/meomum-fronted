@@ -2,90 +2,7 @@ export const typeIcons = [
   { code: 'FOREST', icon: '🌲', label: '숲' },
   { code: 'WATER', icon: '🌊', label: '물' },
   { code: 'INNER', icon: '🧘', label: '내면' },
-  { code: 'ACTIVE', icon: '🏃', label: '활동' },
-]
-
-export const questions = [
-  {
-    questionId: 1,
-    text: '휴식이 필요할 때 가장 먼저 떠오르는 장소는 어디인가요?',
-    options: [
-      { optionId: 'A', text: '햇살이 스며드는 조용한 숲속', typeCode: 'FOREST' },
-      { optionId: 'B', text: '파도 소리가 들리는 해변가', typeCode: 'WATER' },
-      { optionId: 'C', text: '향기 가득한 명상 공간', typeCode: 'INNER' },
-      { optionId: 'D', text: '탁 트인 산길 트레킹 코스', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 2,
-    text: '스트레스를 받을 때 가장 효과적인 해소법은 무엇인가요?',
-    options: [
-      { optionId: 'A', text: '나무 사이를 천천히 산책하며 깊은 호흡하기', typeCode: 'FOREST' },
-      { optionId: 'B', text: '따뜻한 물에 몸을 담그고 생각 비우기', typeCode: 'WATER' },
-      { optionId: 'C', text: '조용한 공간에서 눈을 감고 명상하기', typeCode: 'INNER' },
-      { optionId: 'D', text: '가볍게 땀 흘리며 몸을 움직이기', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 3,
-    text: '이상적인 아침 루틴에 가장 가까운 것은 무엇인가요?',
-    options: [
-      { optionId: 'A', text: '창문을 열고 숲 내음을 맡으며 차 한 잔', typeCode: 'FOREST' },
-      { optionId: 'B', text: '따뜻한 샤워로 몸을 깨우고 하루 시작', typeCode: 'WATER' },
-      { optionId: 'C', text: '10분 명상으로 마음을 고요하게', typeCode: 'INNER' },
-      { optionId: 'D', text: '아침 조깅으로 에너지 충전', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 4,
-    text: '여행에서 가장 기억에 남는 순간은?',
-    options: [
-      { optionId: 'A', text: '이른 아침, 안개 낀 숲속을 혼자 걷던 순간', typeCode: 'FOREST' },
-      { optionId: 'B', text: '노을 빛에 물든 바다를 바라보던 순간', typeCode: 'WATER' },
-      { optionId: 'C', text: '조용한 사찰에서 잠시 눈을 감았던 순간', typeCode: 'INNER' },
-      { optionId: 'D', text: '정상에 올라 탁 트인 전망을 바라보던 순간', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 5,
-    text: '몸과 마음이 가장 편안할 때는?',
-    options: [
-      { optionId: 'A', text: '나뭇잎 소리와 새소리만 들릴 때', typeCode: 'FOREST' },
-      { optionId: 'B', text: '물소리나 빗소리를 들으며 쉴 때', typeCode: 'WATER' },
-      { optionId: 'C', text: '완전한 고요 속에 있을 때', typeCode: 'INNER' },
-      { optionId: 'D', text: '적당히 몸을 쓰고 난 후 뿌듯할 때', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 6,
-    text: '치유 여행의 핵심 키워드를 고른다면?',
-    options: [
-      { optionId: 'A', text: '초록빛 · 고요함 · 피톤치드', typeCode: 'FOREST' },
-      { optionId: 'B', text: '온기 · 부드러움 · 흐름', typeCode: 'WATER' },
-      { optionId: 'C', text: '내면 · 알아차림 · 호흡', typeCode: 'INNER' },
-      { optionId: 'D', text: '활력 · 땀 · 성취감', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 7,
-    text: '함께하고 싶은 여행 동반자는?',
-    options: [
-      { optionId: 'A', text: '말 없이 같은 공간을 걸어주는 사람', typeCode: 'FOREST' },
-      { optionId: 'B', text: '함께 온천에 몸을 담그며 수다 떠는 사람', typeCode: 'WATER' },
-      { optionId: 'C', text: '나만의 시간을 존중해주는 사람', typeCode: 'INNER' },
-      { optionId: 'D', text: '함께 땀 흘리며 즐겁게 움직이는 사람', typeCode: 'ACTIVE' },
-    ],
-  },
-  {
-    questionId: 8,
-    text: '여행 후 가장 바라는 변화는?',
-    options: [
-      { optionId: 'A', text: '몸과 마음이 자연처럼 차분해지는 것', typeCode: 'FOREST' },
-      { optionId: 'B', text: '쌓였던 긴장이 물처럼 흘러가는 것', typeCode: 'WATER' },
-      { optionId: 'C', text: '내면이 맑아지고 집중력이 높아지는 것', typeCode: 'INNER' },
-      { optionId: 'D', text: '에너지가 충전되어 일상에 활력이 생기는 것', typeCode: 'ACTIVE' },
-    ],
-  },
+  { code: 'ACTIVITY', icon: '🏃', label: '활동' },
 ]
 
 export const wellnessTypeResults = {
@@ -212,8 +129,8 @@ export const wellnessTypeResults = {
       },
     ],
   },
-  ACTIVE: {
-    typeCode: 'ACTIVE',
+  ACTIVITY: {
+    typeCode: 'ACTIVITY',
     typeLabel: 'ACTIVE EXPLORER',
     typeName: '움직임으로 충전하는 사람',
     typeIcon: '🏃',
