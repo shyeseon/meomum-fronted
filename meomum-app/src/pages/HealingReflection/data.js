@@ -57,12 +57,12 @@ export const reflectionQuestions = [
   {
     questionId: 12,
     category: '💚 전체 만족도',
-    text: '셋로그를 통해 여행이 더 의미있게 느껴졌다.',
+    text: '일정 후기를 통해 여행이 더 의미있게 느껴졌다.',
   },
   {
     questionId: 13,
     category: '💚 전체 만족도',
-    text: '다음에도 셋로그와 함께 치유 여행을 하고 싶다.',
+    text: '다음에도 일정 후기와 함께 치유 여행을 하고 싶다.',
   },
 ]
 
