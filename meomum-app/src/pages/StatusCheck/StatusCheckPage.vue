@@ -1,14 +1,22 @@
 <script setup>
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { indicators } from './data.js'
+import { recordCourse, recordTrip } from '@/api/records.js'
+import { ApiError } from '@/api/http.js'
 
+const route = useRoute()
 const router = useRouter()
+
+const tripId = route.query.tripId || null
+const itineraryItemId = route.query.itineraryItemId || null
 
 const activeTab = ref('before')
 const scores = ref(
   Object.fromEntries(indicators.map(ind => [ind.id, ind.defaultValue]))
 )
+const submitting = ref(false)
+const errorMessage = ref('')
 
 function getScoreLabel(score) {
   if (score >= 75) return '좋음'
@@ -17,8 +25,36 @@ function getScoreLabel(score) {
   return '매우 낮음'
 }
 
-function submit() {
-  router.push({ name: 'ai-recommendation' })
+async function submit() {
+  if (submitting.value) return
+
+  if (!tripId) {
+    errorMessage.value = '연결된 여행 일정이 없어요. 일정 화면에서 다시 시도해주세요.'
+    return
+  }
+
+  const payload = {
+    recordPhase: activeTab.value === 'before' ? 'BEFORE' : 'AFTER',
+    scoreBodyRelaxation: scores.value.body,
+    scoreMentalCalm: scores.value.mind,
+    scoreVitality: scores.value.energy,
+    scoreRecoverySense: scores.value.refresh,
+  }
+
+  submitting.value = true
+  errorMessage.value = ''
+  try {
+    if (itineraryItemId) {
+      await recordCourse(tripId, itineraryItemId, payload)
+    } else {
+      await recordTrip(tripId, payload)
+    }
+    router.push({ name: 'ai-recommendation' })
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : '기록을 저장하지 못했어요.'
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -84,8 +120,10 @@ function submit() {
       </div>
     </div>
 
-    <button class="btn-primary status-page__submit" @click="submit">
-      AI 분석 결과 보기 →
+    <p v-if="errorMessage" class="status-page__error">{{ errorMessage }}</p>
+
+    <button class="btn-primary status-page__submit" :disabled="submitting" @click="submit">
+      {{ submitting ? '저장하는 중...' : 'AI 분석 결과 보기 →' }}
     </button>
   </main>
 </template>
@@ -227,7 +265,17 @@ function submit() {
   color: var(--color-text-muted);
 }
 
+.status-page__error {
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+  margin-bottom: var(--spacing-sm);
+}
+
 .status-page__submit {
   margin-top: var(--spacing-lg);
+}
+
+.status-page__submit:disabled {
+  opacity: 0.6;
 }
 </style>
