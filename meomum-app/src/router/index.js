@@ -1,4 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/authStore.js'
+
+// 로그인해야만 볼 수 있는 화면. 여행/기록/리포트는 전부 user_id 소유권 검증이 붙어 있어 미로그인 상태로는 호출할 수 없다.
+const PROTECTED_ROUTES = new Set([
+  'trip-plan',
+  'my-page',
+  'report',
+  'healing-reflection',
+  'status-check',
+  'ai-recommendation',
+  'photo-booth',
+  'setlog-detail',
+])
 
 const router = createRouter({
   history: createWebHistory(),
@@ -44,7 +57,7 @@ const router = createRouter({
       component: () => import('@/pages/AIRecommendation/AIRecommendationPage.vue'),
     },
     {
-      path: '/programs/:programId',
+      path: '/facilities/:facilityId',
       name: 'program-detail',
       component: () => import('@/pages/ProgramDetail/ProgramDetailPage.vue'),
       props: true,
@@ -53,6 +66,16 @@ const router = createRouter({
       path: '/trip-plan',
       name: 'trip-plan',
       component: () => import('@/pages/TripPlan/TripPlanPage.vue'),
+    },
+    {
+      path: '/trips/:tripId/photo-booth',
+      name: 'photo-booth',
+      component: () => import('@/pages/PhotoBooth/PhotoBoothPage.vue'),
+    },
+    {
+      path: '/setlogs/:setlogId',
+      name: 'setlog-detail',
+      component: () => import('@/pages/Setlog/SetlogDetailPage.vue'),
     },
     {
       path: '/healing-reflection',
@@ -81,6 +104,11 @@ const router = createRouter({
       component: () => import('@/pages/Auth/SignUpPage.vue'),
     },
     {
+      path: '/auth/kakao/callback',
+      name: 'kakao-callback',
+      component: () => import('@/pages/Auth/KakaoCallbackPage.vue'),
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
       redirect: { name: 'home' },
@@ -89,6 +117,16 @@ const router = createRouter({
   scrollBehavior() {
     return { top: 0 }
   },
+})
+
+router.beforeEach((to) => {
+  if (PROTECTED_ROUTES.has(to.name)) {
+    const authStore = useAuthStore()
+    if (!authStore.isAuthenticated) {
+      return { name: 'login', query: { redirect: to.fullPath } }
+    }
+  }
+  return true
 })
 
 export default router
