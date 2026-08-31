@@ -1,206 +1,346 @@
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { userProfile, tripRecords, mySetlogs, myTrips } from './data.js'
+import { ref, computed, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { getMyProfile } from '@/api/users.js'
+import { getCurrentWellnessType } from '@/api/wellness.js'
+import { getMyTrips, updateTripStatus, deleteTrip } from '@/api/trips.js'
+import { getMySetlogs } from '@/api/records.js'
+import { getMyBookmarks } from '@/api/bookmarks.js'
+import { ApiError } from '@/api/http.js'
+import { getPhotoLocal, getPhotoCutCount } from '@/utils/localPhotoStore.js'
 
 const router = useRouter()
-const activeTab = ref('trips')
+const route = useRoute()
+const activeTab = ref(route.query.tab === 'setlogs' ? 'setlogs' : 'trips')
 
 const tabs = [
   { key: 'trips', label: '여행기록' },
-  { key: 'setlogs', label: '내 셋로그' },
+  { key: 'setlogs', label: '내 일정 후기' },
   { key: 'schedule', label: '내 일정' },
 ]
 
-function tagClass(tagType) {
-  return tagType === 'before' ? 'my-page__setlog-tag--before' : 'my-page__setlog-tag--after'
+const WELLNESS_TYPE_LABEL = {
+  FOREST: { emoji: '🌲', name: '숲에 머무는 사람' },
+  WATER: { emoji: '💧', name: '물가에서 쉬는 사람' },
+  INNER: { emoji: '🧘', name: '내면에 집중하는 사람' },
+  ACTIVITY: { emoji: '⚡', name: '움직이며 회복하는 사람' },
 }
 
-function goToReport(reportId) {
-  if (reportId) router.push({ name: 'report', params: { reportId } })
+const profile = ref(null)
+const wellnessType = ref(null)
+const completedTrips = ref([])
+const upcomingTrips = ref([])
+const setlogs = ref([])
+const bookmarkCount = ref(0)
+const loading = ref(true)
+const errorMessage = ref('')
+const deletingTripId = ref(null)
+
+const typeInfo = computed(() => WELLNESS_TYPE_LABEL[wellnessType.value?.wellnessType] || { emoji: '🌿', name: '웰니스 유형 검사 전' })
+
+async function load() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const [profileRes, allTrips, setlogsRes, bookmarksRes] = await Promise.all([
+      getMyProfile(),
+      getMyTrips(),
+      getMySetlogs(),
+      getMyBookmarks(),
+    ])
+    profile.value = profileRes
+    completedTrips.value = allTrips.filter((t) => t.status === 'COMPLETED')
+    upcomingTrips.value = allTrips.filter((t) => t.status === 'DRAFT' || t.status === 'PLANNED' || t.status === 'ONGOING')
+    setlogs.value = setlogsRes
+    bookmarkCount.value = bookmarksRes.length
+    wellnessType.value = await getCurrentWellnessType().catch(() => null)
+  } catch (error) {
+    errorMessage.value = '내 정보를 불러오지 못했어요.'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+
+function goToReport(tripId) {
+  router.push({ name: 'report', params: { reportId: tripId } })
+}
+
+function goToPhotoBooth(tripId) {
+  router.push({ name: 'photo-booth', params: { tripId } })
+}
+
+function setlogPhoto(setlog) {
+  return getPhotoLocal(setlog.photoLocalKey)
+}
+
+function setlogCutCount(setlog) {
+  return getPhotoCutCount(setlog.photoLocalKey)
+}
+
+// 여행 하나당 인생네컷(셋로그)은 1건으로 다룬다 — 이미 만들었으면 "만들기" 대신 "보러가기"로 바꾼다.
+const setlogByTrip = computed(() => {
+  const map = new Map()
+  for (const setlog of setlogs.value) {
+    if (setlog.tripId && !map.has(setlog.tripId)) map.set(setlog.tripId, setlog)
+  }
+  return map
+})
+
+function hasSetlog(tripId) {
+  return setlogByTrip.value.has(tripId)
+}
+
+function goToTripPhoto(tripId) {
+  const setlog = setlogByTrip.value.get(tripId)
+  if (setlog) {
+    router.push({ name: 'setlog-detail', params: { setlogId: setlog.setlogId } })
+  } else {
+    goToPhotoBooth(tripId)
+  }
 }
 
 function goToNewTrip() {
   router.push({ name: 'trip-plan' })
 }
+
+function editTrip(tripId) {
+  router.push({ name: 'trip-plan', query: { tripId } })
+}
+
+async function startTrip(tripId) {
+  try {
+    await updateTripStatus(tripId, 'ONGOING')
+    await load()
+  } catch (error) {
+    errorMessage.value = '여행을 시작하지 못했어요.'
+  }
+}
+
+async function removeTrip(tripId) {
+  if (deletingTripId.value) return
+  if (!window.confirm('이 일정을 삭제할까요? 삭제한 일정은 되돌릴 수 없어요.')) return
+
+  deletingTripId.value = tripId
+  errorMessage.value = ''
+  try {
+    await deleteTrip(tripId)
+    upcomingTrips.value = upcomingTrips.value.filter((t) => t.tripId !== tripId)
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : '일정을 삭제하지 못했어요.'
+  } finally {
+    deletingTripId.value = null
+  }
+}
+
+function periodLabel(trip) {
+  if (!trip.startDate || !trip.endDate) return '날짜 미정'
+  return `${trip.startDate} ~ ${trip.endDate}`
+}
 </script>
 
 <template>
   <div class="my-page">
-    <!-- 프로필 영역 -->
-    <section class="my-page__profile">
-      <div class="my-page__avatar">
-        <span class="my-page__avatar-emoji">{{ userProfile.typeEmoji }}</span>
-      </div>
-      <div class="my-page__profile-info">
-        <h1 class="my-page__name">{{ userProfile.name }}</h1>
-        <p class="my-page__type-badge">
-          <span class="my-page__type-icon">🌿</span>
-          {{ userProfile.typeName }}
-        </p>
-        <p class="my-page__since">셋로그 {{ userProfile.since }}부터</p>
-      </div>
-    </section>
+    <div v-if="loading" class="my-page__state">불러오는 중...</div>
 
-    <!-- 통계 3개 -->
-    <div class="my-page__stats">
-      <div class="my-page__stat-item">
-        <span class="my-page__stat-value">{{ userProfile.stats.trips }}</span>
-        <span class="my-page__stat-label">여행</span>
-      </div>
-      <div class="my-page__stat-divider"></div>
-      <div class="my-page__stat-item">
-        <span class="my-page__stat-value">{{ userProfile.stats.setlogs }}</span>
-        <span class="my-page__stat-label">셋로그</span>
-      </div>
-      <div class="my-page__stat-divider"></div>
-      <div class="my-page__stat-item">
-        <span class="my-page__stat-value">{{ userProfile.stats.saved }}</span>
-        <span class="my-page__stat-label">저장</span>
-      </div>
-    </div>
-
-    <!-- 탭 -->
-    <div class="my-page__tabs" role="tablist">
-      <button
-        v-for="tab in tabs"
-        :key="tab.key"
-        class="my-page__tab"
-        :class="{ 'my-page__tab--active': activeTab === tab.key }"
-        role="tab"
-        :aria-selected="activeTab === tab.key"
-        @click="activeTab = tab.key"
-      >
-        {{ tab.label }}
-      </button>
-    </div>
-
-    <!-- 탭 콘텐츠 -->
-    <main class="my-page__tab-content">
-      <!-- 여행기록 -->
-      <div v-if="activeTab === 'trips'" class="my-page__trips">
-        <article
-          v-for="trip in tripRecords"
-          :key="trip.tripId"
-          class="my-page__trip-card"
-          @click="goToReport(trip.reportId)"
-          :class="{ 'my-page__trip-card--clickable': trip.isCompleted }"
-        >
-          <div class="my-page__trip-thumb">
-            <span class="my-page__trip-emoji">{{ trip.thumbnail }}</span>
-          </div>
-          <div class="my-page__trip-body">
-            <div class="my-page__trip-top">
-              <h2 class="my-page__trip-title">{{ trip.title }}</h2>
-              <span v-if="trip.dDay !== null" class="my-page__dday-badge">D-{{ trip.dDay }}</span>
-              <span v-else-if="trip.isCompleted" class="my-page__completed-badge">완료</span>
-            </div>
-            <p class="my-page__trip-location">📍 {{ trip.location }}</p>
-            <p class="my-page__trip-period">{{ trip.period }} · {{ trip.duration }}</p>
-            <div class="my-page__trip-tags">
-              <span v-for="tag in trip.tags" :key="tag" class="tag">#{{ tag }}</span>
-            </div>
-            <div v-if="trip.isCompleted && trip.diff" class="my-page__trip-score">
-              <span class="my-page__score-before">{{ trip.beforeScore }}</span>
-              <span class="my-page__score-arrow">→</span>
-              <span class="my-page__score-after">{{ trip.afterScore }}</span>
-              <span class="my-page__score-diff">+{{ trip.diff }}</span>
-            </div>
-          </div>
-        </article>
-      </div>
-
-      <!-- 내 셋로그 -->
-      <div v-else-if="activeTab === 'setlogs'" class="my-page__setlogs">
-        <article
-          v-for="setlog in mySetlogs"
-          :key="setlog.setlogId"
-          class="my-page__setlog-card"
-        >
-          <div class="my-page__setlog-header">
-            <span class="my-page__setlog-tag" :class="tagClass(setlog.tagType)">{{ setlog.tag }}</span>
-            <span class="my-page__setlog-date">{{ setlog.date }}</span>
-          </div>
-          <h3 class="my-page__setlog-title">{{ setlog.title }}</h3>
-          <p v-if="setlog.location" class="my-page__setlog-location">📍 {{ setlog.location }}</p>
-          <div class="my-page__setlog-scores">
-            <div v-for="(val, key) in setlog.scores" :key="key" class="my-page__setlog-score-item">
-              <span class="my-page__setlog-score-label">{{ key === 'body' ? '몸' : key === 'mind' ? '마음' : '에너지' }}</span>
-              <div class="my-page__setlog-score-bar">
-                <div class="my-page__setlog-score-fill" :style="{ width: val + '%' }"></div>
-              </div>
-              <span class="my-page__setlog-score-val">{{ val }}</span>
-            </div>
-          </div>
-          <p v-if="setlog.memo" class="my-page__setlog-memo">{{ setlog.memo }}</p>
-        </article>
-      </div>
-
-      <!-- 내 일정 -->
-      <div v-else class="my-page__schedule">
-        <!-- 새 일정 만들기 CTA -->
-        <button class="my-page__new-trip-btn" @click="goToNewTrip">
-          <div class="my-page__new-trip-plus">+</div>
-          <div class="my-page__new-trip-text">
-            <span class="my-page__new-trip-title">새 일정 만들기</span>
-            <span class="my-page__new-trip-desc">내가 직접 코스를 담아 여행을 계획해요</span>
-          </div>
-          <span class="my-page__new-trip-arrow">→</span>
-        </button>
-
-        <!-- 예정된 일정 헤더 -->
-        <div class="my-page__schedule-header">
-          <span class="my-page__schedule-header-title">예정된 일정</span>
-          <span class="my-page__schedule-count-badge">{{ myTrips.length }}</span>
+    <template v-else>
+      <!-- 프로필 영역 -->
+      <section class="my-page__profile">
+        <div class="my-page__avatar">
+          <span class="my-page__avatar-emoji">{{ typeInfo.emoji }}</span>
         </div>
+        <div class="my-page__profile-info">
+          <h1 class="my-page__name">{{ profile?.nickname }}</h1>
+          <button
+            class="my-page__type-badge"
+            @click="router.push(wellnessType ? { name: 'ai-recommendation' } : { name: 'wellness-test-intro' })"
+          >
+            <span class="my-page__type-icon">🌿</span>
+            {{ typeInfo.name }}
+          </button>
+        </div>
+      </section>
 
-        <!-- 일정 카드 목록 -->
-        <div class="my-page__schedule-list">
-          <article v-for="trip in myTrips" :key="trip.tripId" class="my-page__schedule-card">
-            <!-- 이미지 영역 -->
-            <div class="my-page__schedule-image" :style="{ backgroundColor: trip.thumbnailColor }">
-              <span class="my-page__schedule-type-badge">
-                {{ trip.typeEmoji }} {{ trip.typeLabel }}
-              </span>
-              <span v-if="trip.dDay !== null" class="my-page__schedule-dday">D-{{ trip.dDay }}</span>
-              <span v-else class="my-page__schedule-dday my-page__schedule-dday--unset">날짜 미정</span>
+      <!-- 통계 3개 -->
+      <div class="my-page__stats">
+        <div class="my-page__stat-item">
+          <span class="my-page__stat-value">{{ completedTrips.length }}</span>
+          <span class="my-page__stat-label">여행</span>
+        </div>
+        <div class="my-page__stat-divider"></div>
+        <div class="my-page__stat-item">
+          <span class="my-page__stat-value">{{ setlogs.length }}</span>
+          <span class="my-page__stat-label">일정 후기</span>
+        </div>
+        <div class="my-page__stat-divider"></div>
+        <div class="my-page__stat-item">
+          <span class="my-page__stat-value">{{ bookmarkCount }}</span>
+          <span class="my-page__stat-label">저장</span>
+        </div>
+      </div>
+
+      <!-- 탭 -->
+      <div class="my-page__tabs" role="tablist">
+        <button
+          v-for="tab in tabs"
+          :key="tab.key"
+          class="my-page__tab"
+          :class="{ 'my-page__tab--active': activeTab === tab.key }"
+          role="tab"
+          :aria-selected="activeTab === tab.key"
+          @click="activeTab = tab.key"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+
+      <p v-if="errorMessage" class="my-page__error">{{ errorMessage }}</p>
+
+      <!-- 탭 콘텐츠 -->
+      <main class="my-page__tab-content">
+        <!-- 여행기록 -->
+        <div v-if="activeTab === 'trips'" class="my-page__trips">
+          <article
+            v-for="trip in completedTrips"
+            :key="trip.tripId"
+            class="my-page__trip-card my-page__trip-card--clickable"
+            @click="goToReport(trip.tripId)"
+          >
+            <div class="my-page__trip-thumb">
+              <span class="my-page__trip-emoji">🌿</span>
             </div>
-
-            <!-- 카드 바디 -->
-            <div class="my-page__schedule-body">
-              <h3 class="my-page__schedule-title">{{ trip.title }}</h3>
-              <p class="my-page__schedule-location">📍 {{ trip.locationWithDate }}</p>
-
-              <!-- 일정 칩 목록 -->
-              <div class="my-page__schedule-chips">
-                <span
-                  v-for="item in trip.scheduleItems"
-                  :key="item"
-                  class="my-page__schedule-chip"
-                >{{ item }}</span>
-                <span v-if="trip.extraCount > 0" class="my-page__schedule-chip my-page__schedule-chip--more">
-                  +{{ trip.extraCount }}개
-                </span>
+            <div class="my-page__trip-body">
+              <div class="my-page__trip-top">
+                <h2 class="my-page__trip-title">{{ trip.tripTitle }}</h2>
+                <span class="my-page__completed-badge">완료</span>
               </div>
-
-              <!-- 버튼 영역 -->
-              <div class="my-page__schedule-actions">
-                <button class="my-page__schedule-btn-outline">일정 수정</button>
-                <button v-if="trip.isDateSet" class="my-page__schedule-btn-primary">여행 시작하기</button>
-                <button v-else class="my-page__schedule-btn-primary">날짜 정하기</button>
-              </div>
+              <p class="my-page__trip-location">📍 {{ trip.regionName || '지역 미정' }}</p>
+              <p class="my-page__trip-period">{{ periodLabel(trip) }}</p>
+              <button class="my-page__photo-booth-btn" @click.stop="goToTripPhoto(trip.tripId)">
+                {{ hasSetlog(trip.tripId) ? '🎞 인생네컷 보러가기' : '📸 인생네컷 만들기' }}
+              </button>
             </div>
           </article>
+          <p v-if="!completedTrips.length" class="my-page__empty">아직 완료된 여행이 없어요.</p>
         </div>
-      </div>
-    </main>
+
+        <!-- 내 일정 후기 -->
+        <div v-else-if="activeTab === 'setlogs'" class="my-page__setlogs">
+          <article
+            v-for="setlog in setlogs"
+            :key="setlog.setlogId"
+            class="my-page__setlog-card my-page__setlog-card--clickable"
+            @click="router.push({ name: 'setlog-detail', params: { setlogId: setlog.setlogId } })"
+          >
+            <div class="my-page__setlog-thumb">
+              <img
+                v-if="setlogPhoto(setlog)"
+                :src="setlogPhoto(setlog)"
+                alt="인생네컷"
+                class="my-page__setlog-thumb-img"
+              />
+              <span v-else class="my-page__setlog-thumb-placeholder">🎞</span>
+              <span v-if="setlogCutCount(setlog)" class="my-page__setlog-cut-badge">
+                {{ setlogCutCount(setlog) }} CUT
+              </span>
+            </div>
+            <div class="my-page__setlog-body">
+              <div class="my-page__setlog-header">
+                <span v-if="setlog.mainEmotion" class="my-page__setlog-tag">{{ setlog.mainEmotion }}</span>
+                <span class="my-page__setlog-date">{{ setlog.logDate }}</span>
+              </div>
+              <h3 class="my-page__setlog-title">{{ setlog.title }}</h3>
+              <p v-if="setlog.locationName" class="my-page__setlog-location">• {{ setlog.locationName }}</p>
+            </div>
+          </article>
+          <p v-if="!setlogs.length" class="my-page__empty">아직 기록된 일정 후기가 없어요.</p>
+        </div>
+
+        <!-- 내 일정 -->
+        <div v-else class="my-page__schedule">
+          <!-- 새 일정 만들기 CTA -->
+          <button class="my-page__new-trip-btn" @click="goToNewTrip">
+            <div class="my-page__new-trip-plus">+</div>
+            <div class="my-page__new-trip-text">
+              <span class="my-page__new-trip-title">새 일정 만들기</span>
+              <span class="my-page__new-trip-desc">내가 직접 코스를 담아 여행을 계획해요</span>
+            </div>
+            <span class="my-page__new-trip-arrow">→</span>
+          </button>
+
+          <!-- 예정된 일정 헤더 -->
+          <div class="my-page__schedule-header">
+            <span class="my-page__schedule-header-title">예정된 일정</span>
+            <span class="my-page__schedule-count-badge">{{ upcomingTrips.length }}</span>
+          </div>
+
+          <!-- 일정 카드 목록 -->
+          <div class="my-page__schedule-list">
+            <article v-for="trip in upcomingTrips" :key="trip.tripId" class="my-page__schedule-card">
+              <div class="my-page__schedule-image">
+                <span class="my-page__schedule-type-badge">{{ trip.status }}</span>
+                <button
+                  class="my-page__schedule-delete"
+                  :disabled="deletingTripId === trip.tripId"
+                  aria-label="일정 삭제"
+                  @click="removeTrip(trip.tripId)"
+                >
+                  🗑
+                </button>
+              </div>
+
+              <div class="my-page__schedule-body">
+                <h3 class="my-page__schedule-title">{{ trip.tripTitle }}</h3>
+                <p class="my-page__schedule-location">📍 {{ trip.regionName || '장소 미정' }} · {{ periodLabel(trip) }}</p>
+
+                <div class="my-page__schedule-actions">
+                  <button class="my-page__schedule-btn-outline" @click="editTrip(trip.tripId)">일정 수정</button>
+                  <button
+                    v-if="trip.status === 'PLANNED'"
+                    class="my-page__schedule-btn-primary"
+                    @click="startTrip(trip.tripId)"
+                  >
+                    여행 시작하기
+                  </button>
+                  <button v-else class="my-page__schedule-btn-primary" @click="editTrip(trip.tripId)">
+                    일정 계속하기
+                  </button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <p v-if="!upcomingTrips.length" class="my-page__empty">예정된 일정이 없어요.</p>
+        </div>
+      </main>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .my-page {
   min-height: 100vh;
+  padding-top: var(--header-height);
   padding-bottom: calc(var(--nav-height) + var(--spacing-lg));
+}
+
+.my-page__state {
+  padding: var(--spacing-xl) var(--page-padding);
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.my-page__error {
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+  padding: var(--spacing-sm) var(--page-padding) 0;
+}
+
+.my-page__empty {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+  padding: var(--spacing-xl) 0;
 }
 
 /* 프로필 */
@@ -249,11 +389,6 @@ function goToNewTrip() {
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
   margin-bottom: 6px;
-}
-
-.my-page__since {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
 }
 
 /* 통계 */
@@ -387,16 +522,6 @@ function goToNewTrip() {
   text-overflow: ellipsis;
 }
 
-.my-page__dday-badge {
-  background-color: var(--color-accent);
-  color: #6b4c00;
-  border-radius: var(--radius-full);
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
-  flex-shrink: 0;
-}
-
 .my-page__completed-badge {
   background-color: var(--color-primary-subtle);
   color: var(--color-primary);
@@ -414,45 +539,23 @@ function goToNewTrip() {
   margin-bottom: 4px;
 }
 
-.my-page__trip-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-sm);
-}
-
-.my-page__trip-score {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.my-page__score-before {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
-.my-page__score-arrow {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-
-.my-page__score-after {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-primary);
-}
-
-.my-page__score-diff {
+.my-page__photo-booth-btn {
+  margin-top: var(--spacing-xs);
+  align-self: flex-start;
   background-color: var(--color-primary-subtle);
   color: var(--color-primary);
   border-radius: var(--radius-full);
-  padding: 2px 7px;
+  padding: 5px 12px;
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
+  transition: opacity 0.2s;
 }
 
-/* 셋로그 */
+.my-page__photo-booth-btn:hover {
+  opacity: 0.8;
+}
+
+/* 일정 후기 */
 .my-page__setlogs {
   display: flex;
   flex-direction: column;
@@ -460,34 +563,81 @@ function goToNewTrip() {
 }
 
 .my-page__setlog-card {
+  display: flex;
+  gap: var(--spacing-md);
   border: 1px solid var(--color-border-light);
   border-radius: var(--radius-lg);
   padding: var(--spacing-md);
   background-color: var(--color-surface);
 }
 
+.my-page__setlog-card--clickable {
+  cursor: pointer;
+  transition: box-shadow 0.2s;
+}
+
+.my-page__setlog-card--clickable:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.07);
+}
+
+.my-page__setlog-thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 64px;
+  height: 88px;
+  border-radius: var(--radius-md);
+  background-color: #1c1c1c;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.my-page__setlog-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.my-page__setlog-thumb-placeholder {
+  font-size: 22px;
+  opacity: 0.6;
+}
+
+.my-page__setlog-cut-badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  background-color: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.02em;
+}
+
+.my-page__setlog-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .my-page__setlog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--spacing-xs);
 }
 
 .my-page__setlog-tag {
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary);
   border-radius: var(--radius-full);
   padding: 3px 10px;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-}
-
-.my-page__setlog-tag--before {
-  background-color: #e8f4fd;
-  color: #1a6ba5;
-}
-
-.my-page__setlog-tag--after {
-  background-color: var(--color-primary-subtle);
-  color: var(--color-primary);
 }
 
 .my-page__setlog-date {
@@ -498,66 +648,16 @@ function goToNewTrip() {
 .my-page__setlog-title {
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-bold);
-  margin-bottom: 4px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .my-page__setlog-location {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  margin-bottom: var(--spacing-sm);
-}
-
-.my-page__setlog-scores {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: var(--spacing-sm);
-}
-
-.my-page__setlog-score-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-}
-
-.my-page__setlog-score-label {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  width: 30px;
-  flex-shrink: 0;
-}
-
-.my-page__setlog-score-bar {
-  flex: 1;
-  height: 6px;
-  background-color: var(--color-border-light);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.my-page__setlog-score-fill {
-  height: 100%;
-  background-color: var(--color-primary);
-  border-radius: 3px;
-  transition: width 0.5s ease;
-}
-
-.my-page__setlog-score-val {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-primary);
-  width: 24px;
-  text-align: right;
-  flex-shrink: 0;
-}
-
-.my-page__setlog-memo {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.6;
-  font-style: italic;
-  padding-top: var(--spacing-xs);
-  border-top: 1px solid var(--color-border-light);
 }
 
 /* ─── 내 일정 탭 ─── */
@@ -662,11 +762,12 @@ function goToNewTrip() {
 /* 이미지 영역 */
 .my-page__schedule-image {
   position: relative;
-  height: 155px;
+  height: 60px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   padding: var(--spacing-md);
+  background-color: var(--color-primary-subtle);
 }
 
 .my-page__schedule-type-badge {
@@ -676,20 +777,30 @@ function goToNewTrip() {
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
-  backdrop-filter: blur(4px);
 }
 
-.my-page__schedule-dday {
-  background-color: var(--color-primary);
-  color: #fff;
-  border-radius: var(--radius-full);
-  padding: 5px 12px;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
+.my-page__schedule-delete {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  background-color: rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  transition: all 0.2s;
 }
 
-.my-page__schedule-dday--unset {
-  background-color: rgba(0, 0, 0, 0.35);
+.my-page__schedule-delete:hover:not(:disabled) {
+  background-color: #fee2e2;
+  color: var(--color-error);
+}
+
+.my-page__schedule-delete:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* 카드 바디 */
@@ -711,30 +822,6 @@ function goToNewTrip() {
   margin-bottom: var(--spacing-md);
 }
 
-/* 일정 칩 */
-.my-page__schedule-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-md);
-}
-
-.my-page__schedule-chip {
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-full);
-  padding: 4px 12px;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-}
-
-.my-page__schedule-chip--more {
-  background-color: var(--color-primary-subtle);
-  border-color: transparent;
-  color: var(--color-primary);
-  font-weight: var(--font-weight-semibold);
-}
-
 /* 버튼 영역 */
 .my-page__schedule-actions {
   display: flex;
@@ -744,13 +831,13 @@ function goToNewTrip() {
 .my-page__schedule-btn-outline {
   flex: 1;
   padding: 11px 0;
-  border: 1.5px solid var(--color-border);
+  border: 1.5px solid var(--color-primary);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text-secondary);
-  background-color: var(--color-surface);
-  transition: border-color 0.2s, color 0.2s;
+  color: var(--color-primary);
+  background-color: var(--color-primary-subtle);
+  transition: border-color 0.2s, color 0.2s, background-color 0.2s;
 }
 
 .my-page__schedule-btn-outline:hover {

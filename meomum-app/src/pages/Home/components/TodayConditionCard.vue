@@ -12,11 +12,9 @@ const router = useRouter()
   <section class="today-condition">
     <p class="today-condition__label section-label">TODAY'S CONDITION</p>
     <h2 class="today-condition__greeting">오늘도 평온한 하루예요, {{ condition.userName }}님.</h2>
-    <p class="today-condition__date">
-      {{ condition.date }} · {{ condition.dayOfWeek }} · {{ condition.weather }} · {{ condition.temperature }}
-    </p>
+    <p class="today-condition__date">{{ condition.date }} · {{ condition.dayOfWeek }}</p>
 
-    <div class="today-condition__scores">
+    <div v-if="condition.scores?.length" class="today-condition__scores">
       <div
         v-for="item in condition.scores"
         :key="item.id"
