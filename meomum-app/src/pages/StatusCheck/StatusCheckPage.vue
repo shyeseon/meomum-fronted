@@ -11,7 +11,8 @@ const router = useRouter()
 const tripId = route.query.tripId || null
 const itineraryItemId = route.query.itineraryItemId || null
 
-const activeTab = ref('before')
+// 지오펜스 이탈 알림 등에서 "마무리 설문"으로 바로 연결할 때 ?tab=after로 초기 탭을 지정할 수 있다.
+const activeTab = ref(route.query.tab === 'after' ? 'after' : 'before')
 const scores = ref(
   Object.fromEntries(indicators.map(ind => [ind.id, ind.defaultValue]))
 )

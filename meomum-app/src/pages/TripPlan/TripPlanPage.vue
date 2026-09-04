@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import TripScheduleItem from './components/TripScheduleItem.vue'
 import { getTrip, getTimeline, addItineraryItem, removeItineraryItem, updateTripStatus, createTrip } from '@/api/trips.js'
@@ -7,6 +7,7 @@ import { getNearbyPrograms } from '@/api/programs.js'
 import { getNearbyPlaces } from '@/api/facilities.js'
 import { ApiError } from '@/api/http.js'
 import { NEARBY_PLACES_FIXTURE } from './testData/nearbyPlacesFixture.js'
+import { watchGeofence } from '@/utils/geofence.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,6 +19,54 @@ const selectedDay = ref(1)
 const loading = ref(true)
 const errorMessage = ref('')
 const submitting = ref(false)
+
+// 지오펜스 알림 — 여행이 ONGOING일 때만, 앱을 열어둔 동안 프로그램 좌표 반경 진입/이탈을 감지해
+// 화면 안 토스트로 설문 하러 가기를 안내한다. 아이템당 진입 1회·이탈 1회만 뜬다.
+const geoToasts = ref([])
+let stopGeofenceWatch = null
+
+function dismissGeoToast(id) {
+  geoToasts.value = geoToasts.value.filter((t) => t.id !== id)
+}
+
+function goToStatusCheck(toast) {
+  dismissGeoToast(toast.id)
+  router.push({
+    name: 'status-check',
+    query: { tripId: tripId.value, itineraryItemId: toast.itineraryItemId, tab: toast.tab },
+  })
+}
+
+function startGeofenceWatch() {
+  stopGeofenceWatch?.()
+  const programItems = items.value.filter((item) => item.itemType === 'PROGRAM')
+  stopGeofenceWatch = watchGeofence(programItems, {
+    enterRadius: 50,
+    exitRadius: 100,
+    onEnter: (item) => {
+      geoToasts.value.push({
+        id: `enter-${item.itineraryItemId}`,
+        itineraryItemId: item.itineraryItemId,
+        tab: 'before',
+        text: `📍 ${item.titleSnapshot} 근처예요. 시작 전 설문 하러 가볼까요?`,
+      })
+    },
+    onExit: (item) => {
+      geoToasts.value.push({
+        id: `exit-${item.itineraryItemId}`,
+        itineraryItemId: item.itineraryItemId,
+        tab: 'after',
+        text: `✅ ${item.titleSnapshot}을(를) 마치셨나요? 마무리 설문을 남겨보세요.`,
+      })
+    },
+    // 위치 권한 거부 등은 조용히 무시한다 — 지오펜스는 부가 기능이라 일정 화면 자체를 막으면 안 된다.
+    onError: () => {},
+  })
+}
+
+onUnmounted(() => {
+  stopGeofenceWatch?.()
+})
 
 // 새 일정 만들기 폼 (진입 시 tripId가 없을 때)
 const newTripTitle = ref('')
@@ -265,6 +314,10 @@ async function loadTrip() {
     // 이미 담긴 항목이 있는 Day까지는 탭이 보이도록 맞춘다.
     const lastDayWithItems = items.value.reduce((max, item) => Math.max(max, item.dayNo || 1), 1)
     plannedDayCount.value = Math.min(Math.max(plannedDayCount.value, lastDayWithItems), maxDays.value)
+
+    if (trip.value?.status === 'ONGOING') {
+      startGeofenceWatch()
+    }
   } catch (error) {
     errorMessage.value = '일정을 불러오지 못했어요.'
   } finally {
@@ -327,6 +380,14 @@ async function finishTrip() {
       <h1 class="trip-plan-page__title">일정 만들기</h1>
       <span style="width: 40px"></span>
     </header>
+
+    <!-- 지오펜스 진입/이탈 토스트 -->
+    <div v-if="geoToasts.length" class="trip-plan-page__geo-toasts">
+      <div v-for="toast in geoToasts" :key="toast.id" class="trip-plan-page__geo-toast">
+        <button class="trip-plan-page__geo-toast-text" @click="goToStatusCheck(toast)">{{ toast.text }}</button>
+        <button class="trip-plan-page__geo-toast-close" aria-label="닫기" @click="dismissGeoToast(toast.id)">×</button>
+      </div>
+    </div>
 
     <div v-if="loading" class="trip-plan-page__state">불러오는 중...</div>
 
@@ -572,6 +633,49 @@ async function finishTrip() {
 .trip-plan-page__title {
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-bold);
+}
+
+/* 지오펜스 토스트 */
+.trip-plan-page__geo-toasts {
+  position: fixed;
+  top: calc(var(--header-height, 56px) + var(--spacing-sm));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--page-max-width);
+  padding: 0 var(--page-padding);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  z-index: 60;
+}
+
+.trip-plan-page__geo-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  background-color: var(--color-primary);
+  color: #fff;
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  box-shadow: var(--shadow-md, 0 4px 12px rgba(0, 0, 0, 0.15));
+}
+
+.trip-plan-page__geo-toast-text {
+  flex: 1;
+  text-align: left;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: #fff;
+  line-height: 1.4;
+}
+
+.trip-plan-page__geo-toast-close {
+  font-size: var(--font-size-lg);
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.8);
+  padding: 2px 4px;
+  flex-shrink: 0;
 }
 
 .trip-plan-page__create-form {
