@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getSetlog } from '@/api/records.js'
 import { getTrip } from '@/api/trips.js'
 import { getPhotoLocal } from '@/utils/localPhotoStore.js'
-import { downloadDataUrl } from '@/utils/photoBooth.js'
+import { downloadImage } from '@/utils/photoBooth.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -43,10 +43,14 @@ function goToEdit() {
   })
 }
 
-function downloadPhoto() {
+async function downloadPhoto() {
   if (!photo.value) return
   const safeTitle = (setlog.value.title || 'meomum').replace(/[\\/:*?"<>|]/g, '').trim() || 'meomum'
-  downloadDataUrl(photo.value, `${safeTitle}-인생네컷.jpg`)
+  try {
+    await downloadImage(photo.value, `${safeTitle}-인생네컷.jpg`)
+  } catch {
+    errorMessage.value = '사진을 다운로드하지 못했어요.'
+  }
 }
 </script>
 
@@ -92,7 +96,7 @@ function downloadPhoto() {
 <style scoped>
 .setlog-detail-page {
   min-height: 100vh;
-  padding-bottom: var(--spacing-2xl);
+  padding-bottom: calc(var(--nav-height) + var(--spacing-2xl));
 }
 
 .setlog-detail-page__header {
