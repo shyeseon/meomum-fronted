@@ -32,6 +32,7 @@ defineProps({
   border: 1px solid var(--color-border-light);
   background-color: var(--color-surface);
   box-shadow: var(--shadow-sm);
+  cursor: pointer;
 }
 
 .setlog-card__image-wrap {

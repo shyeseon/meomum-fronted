@@ -148,6 +148,7 @@ onMounted(load)
           v-for="setlog in recentSetlogs"
           :key="setlog.setlogId"
           :setlog="setlog"
+          @click="router.push({ name: 'setlog-detail', params: { setlogId: setlog.setlogId } })"
         />
       </div>
     </section>
