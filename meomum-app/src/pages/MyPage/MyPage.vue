@@ -71,8 +71,10 @@ function goToPhotoBooth(tripId) {
   router.push({ name: 'photo-booth', params: { tripId } })
 }
 
+// S3에 올라간 사진(photoUrl)을 우선 쓰고, 과거 방식(photoLocalKey)으로 저장된 옛 기록만
+// 이 기기의 로컬 저장소로 폴백한다 (SetlogDetailPage.vue와 동일한 규칙).
 function setlogPhoto(setlog) {
-  return getPhotoLocal(setlog.photoLocalKey)
+  return setlog.photoUrl || getPhotoLocal(setlog.photoLocalKey)
 }
 
 function setlogCutCount(setlog) {
