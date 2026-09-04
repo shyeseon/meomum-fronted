@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getReport, requestReportGeneration } from '@/api/reports.js'
+import { getMyShare, shareTrip, unshare } from '@/api/feed.js'
 import { ApiError } from '@/api/http.js'
 
 const router = useRouter()
@@ -23,6 +24,13 @@ const narrative = ref(null)
 const status = ref('loading') // loading | generating | ready | error
 const errorMessage = ref('')
 const expandedCourse = ref(null)
+
+// 익명 공유(피드) — 이 여행을 이미 공유했으면 shareId가 채워져 "공유 취소"로 토글된다.
+const myShareId = ref(null)
+const showShareForm = ref(false)
+const reviewText = ref('')
+const sharing = ref(false)
+const shareError = ref('')
 
 let pollTimer = null
 const CIRCUMFERENCE = 2 * Math.PI * 40
@@ -102,6 +110,9 @@ onMounted(async () => {
   if (!found && status.value === 'generating') {
     await startGeneration()
   }
+  getMyShare(tripId)
+    .then((share) => { myShareId.value = share?.shareId || null })
+    .catch(() => {}) // 조회 실패해도 공유 버튼 자체는 그대로 "공유하기"로 두면 된다
 })
 
 onUnmounted(() => {
@@ -110,6 +121,34 @@ onUnmounted(() => {
 
 function toggleCourse(id) {
   expandedCourse.value = expandedCourse.value === id ? null : id
+}
+
+async function submitShare() {
+  sharing.value = true
+  shareError.value = ''
+  try {
+    const share = await shareTrip(tripId, reviewText.value.trim() || undefined)
+    myShareId.value = share.shareId
+    showShareForm.value = false
+    reviewText.value = ''
+  } catch (error) {
+    shareError.value = error instanceof ApiError ? error.message : '공유하지 못했어요.'
+  } finally {
+    sharing.value = false
+  }
+}
+
+async function cancelShare() {
+  sharing.value = true
+  shareError.value = ''
+  try {
+    await unshare(myShareId.value)
+    myShareId.value = null
+  } catch (error) {
+    shareError.value = error instanceof ApiError ? error.message : '공유 취소하지 못했어요.'
+  } finally {
+    sharing.value = false
+  }
 }
 </script>
 
@@ -232,6 +271,45 @@ function toggleCourse(id) {
             <p class="report-page__next-name">{{ report.recommendedActivity }}</p>
             <button class="report-page__next-btn" @click="router.push({ name: 'explore' })">둘러보기</button>
           </div>
+        </section>
+
+        <!-- 익명 공유 -->
+        <section class="report-page__section">
+          <h2 class="report-page__section-title">회복 기록 공유</h2>
+
+          <div v-if="myShareId" class="report-page__share-card">
+            <p class="report-page__share-desc">이 여행의 회복 기록이 익명으로 피드에 공유되고 있어요.</p>
+            <button class="report-page__share-cancel-btn" :disabled="sharing" @click="cancelShare">
+              {{ sharing ? '취소하는 중...' : '공유 취소' }}
+            </button>
+          </div>
+
+          <div v-else-if="showShareForm" class="report-page__share-card">
+            <p class="report-page__share-desc">
+              실명·사진·정확한 날짜는 절대 공개되지 않아요. 유형·4축 변화량·후기만 익명으로 공유됩니다.
+            </p>
+            <textarea
+              v-model="reviewText"
+              class="report-page__share-textarea"
+              rows="3"
+              maxlength="500"
+              placeholder="다른 사람에게 남기고 싶은 짧은 후기(선택)"
+            ></textarea>
+            <div class="report-page__share-actions">
+              <button class="report-page__share-cancel-btn" :disabled="sharing" @click="showShareForm = false">
+                그만두기
+              </button>
+              <button class="report-page__share-confirm-btn" :disabled="sharing" @click="submitShare">
+                {{ sharing ? '공유하는 중...' : '이대로 공유하기' }}
+              </button>
+            </div>
+          </div>
+
+          <button v-else class="report-page__share-btn" @click="showShareForm = true">
+            🌿 이 회복 기록 공유하기
+          </button>
+
+          <p v-if="shareError" class="report-page__share-error">{{ shareError }}</p>
         </section>
       </main>
     </template>
@@ -536,5 +614,82 @@ function toggleCourse(id) {
 
 .report-page__next-btn:hover {
   background-color: var(--color-primary-dark);
+}
+
+/* 익명 공유 */
+.report-page__share-btn {
+  width: 100%;
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  transition: opacity 0.2s;
+}
+
+.report-page__share-btn:hover {
+  opacity: 0.85;
+}
+
+.report-page__share-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-lg);
+  background-color: var(--color-surface-alt);
+}
+
+.report-page__share-desc {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.report-page__share-textarea {
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+  background-color: var(--color-surface);
+}
+
+.report-page__share-actions {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.report-page__share-confirm-btn,
+.report-page__share-cancel-btn {
+  flex: 1;
+  border-radius: var(--radius-full);
+  padding: 10px 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  transition: opacity 0.2s;
+}
+
+.report-page__share-confirm-btn {
+  background-color: var(--color-primary);
+  color: #fff;
+}
+
+.report-page__share-cancel-btn {
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+}
+
+.report-page__share-confirm-btn:disabled,
+.report-page__share-cancel-btn:disabled {
+  opacity: 0.6;
+}
+
+.report-page__share-error {
+  font-size: var(--font-size-xs);
+  color: var(--color-error);
 }
 </style>

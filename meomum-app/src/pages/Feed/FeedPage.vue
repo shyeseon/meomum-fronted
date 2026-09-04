@@ -99,6 +99,9 @@ onMounted(async () => {
         {{ weeklyBest.bestAxisLabel }} <span>+{{ weeklyBest.bestDeltaValue }}</span>
       </p>
       <p v-if="weeklyBest.reviewText" class="feed-page__weekly-program">{{ weeklyBest.reviewText }}</p>
+      <p v-if="weeklyBest.stops?.length" class="feed-page__weekly-stops">
+        📍 {{ weeklyBest.stops.map((s) => s.facilityNameSnapshot || s.titleSnapshot).join(' · ') }}
+      </p>
       <p class="feed-page__weekly-meta">{{ weeklyBest.visitedYm }}</p>
       <span class="feed-page__weekly-type">
         {{ WELLNESS_TYPE_LABEL[weeklyBest.wellnessTypeSnapshot]?.emoji }} {{ WELLNESS_TYPE_LABEL[weeklyBest.wellnessTypeSnapshot]?.name || weeklyBest.wellnessTypeSnapshot }}
@@ -145,6 +148,13 @@ onMounted(async () => {
             <span class="feed-card__score-value">{{ score.value >= 0 ? '+' : '' }}{{ score.value }}</span>
             <span class="feed-card__score-label">{{ score.label }}</span>
           </div>
+        </div>
+
+        <!-- 방문지 -->
+        <div v-if="record.stops?.length" class="feed-card__stops">
+          <span v-for="(stop, i) in record.stops" :key="i" class="feed-card__stop-chip">
+            📍 {{ stop.facilityNameSnapshot || stop.titleSnapshot }}
+          </span>
         </div>
 
         <!-- 리뷰 -->
@@ -265,6 +275,12 @@ onMounted(async () => {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
   color: #fff;
+  margin-bottom: 4px;
+}
+
+.feed-page__weekly-stops {
+  font-size: var(--font-size-xs);
+  color: rgba(255, 255, 255, 0.75);
   margin-bottom: 4px;
 }
 
@@ -400,6 +416,22 @@ onMounted(async () => {
 .feed-card__score-label {
   font-size: 10px;
   color: var(--color-text-muted);
+}
+
+/* 방문지 */
+.feed-card__stops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--spacing-sm);
+}
+
+.feed-card__stop-chip {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  background-color: var(--color-bg);
+  border-radius: var(--radius-full);
+  padding: 3px 10px;
 }
 
 /* 리뷰 */
