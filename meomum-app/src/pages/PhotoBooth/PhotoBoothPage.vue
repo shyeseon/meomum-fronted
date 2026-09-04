@@ -9,8 +9,8 @@ import {
   composeFrame,
   getLayouts,
   getDefaultLayout,
-  downloadDataUrl,
   dataUrlToBlob,
+  splitPhotoIntoCells,
 } from '@/utils/photoBooth.js'
 // 컷 수/배치 등 "다시 골라 수정"을 위한 원본 낱장 사진만 기기 로컬에 남겨둔다.
 // 합성이 끝난 최종 인생네컷 이미지는 S3에 올라가므로 로컬 저장소를 거치지 않는다.
@@ -44,7 +44,7 @@ const composing = ref(false)
 
 const title = ref('')
 const memo = ref('')
-const EMOTIONS = ['평온', '설렘', '힐링', '행복', '뿌듯']
+// 화면에서는 뺐지만, 수정 시 기존에 저장된 값을 실수로 지우지 않도록 그대로 들고 있다가 그대로 되돌려보낸다.
 const mainEmotion = ref('')
 
 const filledCount = computed(() => slots.value.filter(Boolean).length)
@@ -87,8 +87,11 @@ async function loadTrip() {
         const layouts = getLayouts(savedCutCount)
         layoutId.value = layouts.some((l) => l.id === savedLayoutId) ? savedLayoutId : layouts[0].id
         slots.value = Array.from({ length: savedCutCount }, (_, i) => sources[i] || null)
-      } else {
-        errorMessage.value = '이 기기에 저장된 원본 사진이 없어 사진은 새로 골라야 해요.'
+      } else if (existing.photoUrl) {
+        // 다른 기기이거나 S3 업로드 방식(원본 낱장을 안 남김)으로 만든 기록 — 진짜 낱장 경계는
+        // 알 수 없지만, 완성된 인생네컷을 현재 배치의 칸 위치대로 잘라서 칸마다 다른 부분을
+        // 채워 넣는다. 바꾸고 싶은 칸만 새 사진으로 교체하면 된다.
+        slots.value = await splitPhotoIntoCells(existing.photoUrl, currentLayout.value.cells)
       }
     }
   } catch (error) {
@@ -119,12 +122,6 @@ async function onFileChange(index, event) {
 
 function clearSlot(index) {
   slots.value[index] = null
-}
-
-function downloadPreview() {
-  if (!previewUrl.value) return
-  const safeTitle = (title.value || 'meomum').replace(/[\\/:*?"<>|]/g, '').trim() || 'meomum'
-  downloadDataUrl(previewUrl.value, `${safeTitle}-인생네컷.jpg`)
 }
 
 async function updatePreview() {
@@ -283,18 +280,6 @@ async function saveAsSetlog() {
             />
           </button>
         </div>
-
-        <!-- 합성 미리보기 -->
-        <div class="photo-booth-page__preview">
-          <p class="photo-booth-page__preview-label">미리보기</p>
-          <div class="photo-booth-page__preview-frame">
-            <img v-if="previewUrl" :src="previewUrl" alt="인생네컷 미리보기" class="photo-booth-page__preview-img" />
-            <p v-else class="photo-booth-page__preview-empty">사진을 선택하면<br />미리보기가 표시돼요</p>
-          </div>
-          <button v-if="previewUrl" type="button" class="photo-booth-page__download-btn" @click="downloadPreview">
-            ⬇️ 다운로드
-          </button>
-        </div>
       </div>
 
       <!-- 일정 후기 정보 -->
@@ -303,22 +288,6 @@ async function saveAsSetlog() {
           <span class="photo-booth-page__field-label">제목</span>
           <input v-model="title" class="photo-booth-page__input" placeholder="일정 후기 제목" />
         </label>
-
-        <div class="photo-booth-page__field">
-          <span class="photo-booth-page__field-label">오늘의 감정</span>
-          <div class="photo-booth-page__emotions">
-            <button
-              v-for="emotion in EMOTIONS"
-              :key="emotion"
-              type="button"
-              class="photo-booth-page__emotion-chip"
-              :class="{ 'photo-booth-page__emotion-chip--active': mainEmotion === emotion }"
-              @click="mainEmotion = mainEmotion === emotion ? '' : emotion"
-            >
-              {{ emotion }}
-            </button>
-          </div>
-        </div>
 
         <label class="photo-booth-page__field">
           <span class="photo-booth-page__field-label">메모</span>
@@ -342,7 +311,7 @@ async function saveAsSetlog() {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding-bottom: 100px;
+  padding-bottom: calc(var(--nav-height) + 100px);
 }
 
 .photo-booth-page__state {
@@ -456,13 +425,14 @@ async function saveAsSetlog() {
 
 .photo-booth-page__layout {
   display: flex;
+  justify-content: center;
   gap: var(--spacing-md);
   padding: var(--spacing-lg) var(--page-padding);
 }
 
 .photo-booth-page__slots {
   position: relative;
-  flex: 1;
+  width: min(280px, 100%);
   border-radius: var(--radius-md);
   background-color: var(--color-surface-alt);
 }
@@ -514,62 +484,6 @@ async function saveAsSetlog() {
   display: none;
 }
 
-.photo-booth-page__preview {
-  flex: 0 0 110px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.photo-booth-page__preview-label {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
-.photo-booth-page__preview-frame {
-  flex: 1;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-light);
-  background-color: var(--color-surface);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 220px;
-  box-shadow: var(--shadow-sm);
-}
-
-.photo-booth-page__preview-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.photo-booth-page__preview-empty {
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--color-text-muted);
-  text-align: center;
-  padding: var(--spacing-sm);
-}
-
-.photo-booth-page__download-btn {
-  width: 100%;
-  margin-top: var(--spacing-xs);
-  padding: 6px 0;
-  border-radius: var(--radius-full);
-  background-color: var(--color-primary-subtle);
-  color: var(--color-primary);
-  font-size: 11px;
-  font-weight: var(--font-weight-semibold);
-  transition: opacity 0.2s;
-}
-
-.photo-booth-page__download-btn:hover {
-  opacity: 0.8;
-}
-
 .photo-booth-page__form {
   padding: 0 var(--page-padding);
   display: flex;
@@ -602,27 +516,6 @@ async function saveAsSetlog() {
   resize: vertical;
 }
 
-.photo-booth-page__emotions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
-}
-
-.photo-booth-page__emotion-chip {
-  padding: 8px 14px;
-  border-radius: var(--radius-full);
-  border: 1.5px solid var(--color-border);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  transition: all 0.2s;
-}
-
-.photo-booth-page__emotion-chip--active {
-  background-color: var(--color-primary);
-  color: #fff;
-  border-color: var(--color-primary);
-}
-
 .photo-booth-page__error {
   font-size: var(--font-size-sm);
   color: var(--color-error);
@@ -631,7 +524,7 @@ async function saveAsSetlog() {
 
 .photo-booth-page__footer {
   position: fixed;
-  bottom: 0;
+  bottom: var(--nav-height);
   left: 50%;
   transform: translateX(-50%);
   width: 100%;
