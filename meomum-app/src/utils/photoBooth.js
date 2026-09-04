@@ -124,6 +124,9 @@ function loadImage(src) {
   return new Promise((resolve) => {
     if (!src) return resolve(null)
     const img = new Image()
+    // S3 등 원격 URL(수정 화면에서 기존 사진을 칸에 채워둔 경우)은 crossOrigin을 안 걸면
+    // 캔버스가 "오염"돼서 나중에 toDataURL()이 SecurityError로 실패한다. data: URL엔 무해하다.
+    if (!src.startsWith('data:')) img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
     img.onerror = () => resolve(null)
     img.src = src
@@ -199,18 +202,59 @@ export async function composeFrame(imageDataUrls, layout, { label = 'meomum', da
   return canvas.toDataURL('image/jpeg', JPEG_QUALITY)
 }
 
+/**
+ * 이미 완성된 인생네컷 한 장(composeFrame으로 만들어진 것)을 다시 레이아웃 칸별로 잘라낸다.
+ * 원본 낱장이 기기에 안 남아있는 기록(다른 기기·S3 업로드 방식)을 수정할 때, 최소한 "칸마다
+ * 다른 부분"이라도 보여주고 그 칸만 골라 새 사진으로 바꿀 수 있게 하기 위한 용도다.
+ * composeFrame과 같은 상수(FRAME_W/PADDING/GAP/FOOTER_H)로 사진 영역만 역산해서 잘라내므로
+ * 하단 브랜드/날짜 캡션은 섞이지 않는다. 단, cells가 실제로 이 사진을 만들 때 쓴 배치와
+ * 다르면(컷 수를 바꿔서 수정하는 경우) 원래 낱장 경계와 정확히 일치하지는 않는다.
+ * @param {string} imageUrl - 완성 이미지 URL(원격 URL도 가능 — loadImage가 crossOrigin을 건다)
+ * @param {number[][]} cells - LAYOUTS의 cells (현재 선택된 레이아웃 기준)
+ * @returns {Promise<(string|null)[]>} 각 칸에 대응하는 잘라낸 image/jpeg dataURL 배열
+ */
+export async function splitPhotoIntoCells(imageUrl, cells) {
+  const img = await loadImage(imageUrl)
+  if (!img) return cells.map(() => null)
+
+  const photoAreaW = FRAME_W - PADDING * 2
+  const photoAreaH = Math.max(1, img.height - PADDING * 2 - FOOTER_H)
+
+  return cells.map(([cx, cy, cw, ch]) => {
+    const sx = PADDING + cx * photoAreaW + GAP / 2
+    const sy = PADDING + cy * photoAreaH + GAP / 2
+    const sw = Math.max(1, cw * photoAreaW - GAP)
+    const sh = Math.max(1, ch * photoAreaH - GAP)
+
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(sw)
+    canvas.height = Math.round(sh)
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', JPEG_QUALITY)
+  })
+}
+
 /** dataURL을 S3 업로드 등에 쓸 수 있는 Blob으로 변환한다. */
 export async function dataUrlToBlob(dataUrl) {
   const res = await fetch(dataUrl)
   return res.blob()
 }
 
-/** dataURL 이미지를 기기에 파일로 내려받는다. */
-export function downloadDataUrl(dataUrl, filename) {
+/**
+ * 이미지를 기기에 파일로 내려받는다. data: URL은 바로 쓰고, S3 등 원격 URL은
+ * 먼저 blob으로 받아와야 한다 — <a download>는 교차 출처 URL엔 브라우저가 download 속성을
+ * 무시하고 그냥 새 탭으로 열어버리기 때문이다(수정 화면에서 사진을 새로 안 고르고
+ * 기존 사진 그대로 둔 채 다운로드할 때가 이 경우다).
+ */
+export async function downloadImage(url, filename) {
+  const isRemote = !url.startsWith('data:')
+  const objectUrl = isRemote ? URL.createObjectURL(await (await fetch(url)).blob()) : null
   const a = document.createElement('a')
-  a.href = dataUrl
+  a.href = objectUrl || url
   a.download = filename
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
+  if (objectUrl) URL.revokeObjectURL(objectUrl)
 }
