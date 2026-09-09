@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getFacility } from '@/api/facilities.js'
 import { getProgramsByFacility } from '@/api/programs.js'
 import { createTrip, getMyTrips, addItineraryItem, getTimeline } from '@/api/trips.js'
@@ -9,8 +9,12 @@ import { useAuthStore } from '@/stores/authStore.js'
 import { ApiError } from '@/api/http.js'
 
 const props = defineProps({ facilityId: { type: String, required: true } })
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+
+// 기존 여행 상세("더보기")에서 넘어온 경우에만 채워짐 — 있으면 피커 없이 바로 이 여행에 담는다.
+const contextTripId = typeof route.query.tripId === 'string' ? route.query.tripId : ''
 
 const WELLNESS_TYPE_LABEL = {
   FOREST: '🌲 숲 치유',
@@ -94,6 +98,13 @@ async function openTripPicker() {
     return
   }
   if (programs.value.length && selectedCount.value === 0) return
+
+  // 특정 여행 상세("더보기")에서 넘어온 경우 — 어떤 일정에 담을지 다시 고를 필요 없이
+  // 바로 그 여행에 담고, 담은 뒤에는 그 여행 상세로 돌아간다.
+  if (contextTripId) {
+    await addToExistingTrip(contextTripId)
+    return
+  }
 
   showTripPicker.value = true
   tripsLoading.value = true

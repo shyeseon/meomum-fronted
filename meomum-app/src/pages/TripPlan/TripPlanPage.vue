@@ -165,7 +165,16 @@ const dayEntries = computed(() => {
     }
   }
 
-  return entries.sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+  // 시간이 없는 항목(예: 프로그램 목록에서 시간 지정 없이 담은 프로그램)은 빈 문자열이라
+  // 문자열 비교로 정렬하면 항상 맨 앞으로 밀려나 버린다 — 이러면 이미 시간이 정해진 다른
+  // 일정들 "사이"에 끼어드는 것처럼 보이는 버그가 생긴다. 시간 없는 항목은 항상 맨 뒤로
+  // 보내고(안정 정렬이라 그 안에서는 담긴 순서가 유지된다), 시간이 있는 것끼리만 시간순 정렬한다.
+  return entries.sort((a, b) => {
+    if (!a.time && !b.time) return 0
+    if (!a.time) return 1
+    if (!b.time) return -1
+    return a.time.localeCompare(b.time)
+  })
 })
 
 // "프로그램 추가"(주변 3km→5km 추천), "이 시간에 추가하기"(주변 1km 맛집·숙소·관광지) 둘 다
@@ -244,8 +253,10 @@ async function addNearbyPlace(place) {
   }
 }
 
+// tripId를 같이 넘겨서, 프로그램 상세에서 "일정에 담기" 하면 다시 고르지 않고
+// 바로 이 여행에 담긴 뒤 이 여행 상세로 돌아오게 한다.
 function goProgramDetail(facilityId) {
-  router.push({ name: 'program-detail', params: { facilityId } })
+  router.push({ name: 'program-detail', params: { facilityId }, query: { tripId: tripId.value } })
 }
 
 // "프로그램 추가" — 마지막으로 담은 프로그램 시설 기준 3km(부족하면 5km) 이내 다른 프로그램 추천
