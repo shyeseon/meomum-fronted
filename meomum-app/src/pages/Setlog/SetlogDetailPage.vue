@@ -141,7 +141,7 @@ async function downloadPhoto() {
 }
 
 .setlog-detail-page__photo {
-  max-width: 280px;
+  max-width: 200px;
   width: 100%;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
