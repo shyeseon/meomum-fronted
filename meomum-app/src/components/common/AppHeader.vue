@@ -33,11 +33,11 @@ async function handleLogout() {
           회원가입
         </button>
       </template>
-      <button class="app-header__menu" aria-label="메뉴 열기">
+      <!-- <button class="app-header__menu" aria-label="메뉴 열기">
         <span class="app-header__menu-bar"></span>
         <span class="app-header__menu-bar"></span>
         <span class="app-header__menu-bar"></span>
-      </button>
+      </button> -->
     </div>
   </header>
 </template>
