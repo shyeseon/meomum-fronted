@@ -3,9 +3,22 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore.js'
 import { ApiError } from '@/api/http.js'
+import { CONSENT_DISCLOSURES } from '@/constants/consentDisclosures.js'
+import ConsentDetailModal from '@/components/common/ConsentDetailModal.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
+
+// "보기"를 누른 동의 항목의 상세 고지(수집목적/항목/보유기간 등)를 모달로 보여준다.
+// 개인정보 수집 "전"에 고지해야 하므로, 체크박스를 누르기 전에 반드시 한 번은 열어볼 수 있게 한다.
+const activeConsentKey = ref(null)
+const activeDisclosure = computed(() => (activeConsentKey.value ? CONSENT_DISCLOSURES[activeConsentKey.value] : null))
+function openDisclosure(key) {
+  activeConsentKey.value = key
+}
+function closeDisclosure() {
+  activeConsentKey.value = null
+}
 
 const email = ref('')
 const password = ref('')
@@ -204,7 +217,7 @@ async function submit() {
               </span>
               <span><span class="signup-page__required">[필수]</span> 이용약관 동의</span>
             </span>
-            <button type="button" class="signup-page__view-link">보기</button>
+            <button type="button" class="signup-page__view-link" @click="openDisclosure('TERMS')">보기</button>
           </label>
 
           <label class="signup-page__agreement-item">
@@ -215,7 +228,7 @@ async function submit() {
               </span>
               <span><span class="signup-page__required">[필수]</span> 개인정보 수집·이용 동의</span>
             </span>
-            <button type="button" class="signup-page__view-link">보기</button>
+            <button type="button" class="signup-page__view-link" @click="openDisclosure('PRIVACY')">보기</button>
           </label>
 
           <label class="signup-page__agreement-item">
@@ -226,7 +239,7 @@ async function submit() {
               </span>
               <span><span class="signup-page__required">[필수]</span> 건강정보(회복 상태) 수집·이용 동의</span>
             </span>
-            <button type="button" class="signup-page__view-link">보기</button>
+            <button type="button" class="signup-page__view-link" @click="openDisclosure('SENSITIVE_HEALTH')">보기</button>
           </label>
 
           <label class="signup-page__agreement-item">
@@ -237,7 +250,7 @@ async function submit() {
               </span>
               <span><span class="signup-page__required">[필수]</span> AI 리포트 생성 위탁 동의</span>
             </span>
-            <button type="button" class="signup-page__view-link">보기</button>
+            <button type="button" class="signup-page__view-link" @click="openDisclosure('AI_PROCESSING')">보기</button>
           </label>
 
           <label class="signup-page__agreement-item">
@@ -248,8 +261,13 @@ async function submit() {
               </span>
               <span><span class="signup-page__optional">[선택]</span> 회복 기록 익명 공유 동의</span>
             </span>
-            <button type="button" class="signup-page__view-link">보기</button>
+            <button type="button" class="signup-page__view-link" @click="openDisclosure('SHARE')">보기</button>
           </label>
+
+          <p class="signup-page__consent-footnote">
+            각 항목의 수집 목적·항목·보유기간은 "보기"에서 확인할 수 있어요. 동의를 거부하실 권리가 있으며,
+            [필수] 항목에 동의하지 않으시면 회원가입이 불가해요. [선택] 항목은 동의하지 않아도 가입에 제한이 없어요.
+          </p>
         </div>
 
         <div class="signup-page__notice">
@@ -272,6 +290,8 @@ async function submit() {
         </p>
       </form>
     </main>
+
+    <ConsentDetailModal v-if="activeDisclosure" :disclosure="activeDisclosure" @close="closeDisclosure" />
   </div>
 </template>
 
@@ -468,6 +488,15 @@ async function submit() {
   color: var(--color-text-muted);
   text-decoration: underline;
   flex-shrink: 0;
+}
+
+.signup-page__consent-footnote {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  line-height: 1.6;
+  padding-top: var(--spacing-sm);
+  margin-top: var(--spacing-xs);
+  border-top: 1px solid var(--color-border-light);
 }
 
 .signup-page__notice {
